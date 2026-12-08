@@ -305,6 +305,21 @@ describe('list_log_sources argument errors', () => {
 });
 
 describe('list_log_sources upstream errors', () => {
+  test('a paging token the API repeats is an upstream error, not an endless listing', async () => {
+    const { listSources, listSourcesError } = await connect([
+      jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE)),
+      jsonResponse(entitiesBody(MORE_LOG_SOURCES, ENTITIES_NEXT_PAGE)),
+    ]);
+    const first = await listSources({ limit: 2 });
+    expect(await listSourcesError({ skip_token: first.output.skip_token })).toBe(
+      [
+        'list_log_sources error (upstream_error): the SWO API returned an unexpected response.',
+        'Fix: this cannot be fixed by changing the arguments. Tell the user that the SWO API response could not be read.',
+        `trace_id: ${TRACE_ID}`,
+      ].join('\n')
+    );
+  });
+
   test('map to plain-text errors with the tool name', async () => {
     const { listSourcesError } = await connect([
       jsonResponse({ message: 'Forbidden' }, 403),

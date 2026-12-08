@@ -245,24 +245,28 @@ describe('listEntities', () => {
     expect(page.skipToken).toBe(ENTITY_SKIP_TOKEN);
   });
 
-  test('a skipToken that comes back unchanged ends the listing with a warning', async () => {
-    const warn = vi.fn();
+  test('a skipToken that comes back unchanged fails as an unreadable body', async () => {
+    const info = vi.fn();
     const noop = () => undefined;
     const client = createLogsClient(testConfig, {
       fetch: () => Promise.resolve(jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE))),
-      logger: { error: noop, warn, info: noop, debug: noop },
+      logger: { error: noop, warn: noop, info, debug: noop },
     });
-    const page = await client.listEntities({
-      type: 'LogSource',
-      pageSize: 2,
-      skipToken: ENTITY_SKIP_TOKEN,
-    });
-    expect(page.entities.map(entity => entity.id)).toEqual(LOG_SOURCES.map(source => source.id));
-    expect(page.skipToken).toBeNull();
-    expect(warn.mock.calls).toEqual([
+    const error = await failure(
+      client.listEntities({ type: 'LogSource', pageSize: 2, skipToken: ENTITY_SKIP_TOKEN })
+    );
+    expect(error.code).toBe('upstream_error');
+    expect(error.traceId).toBe(TRACE_ID);
+    expect(info.mock.calls).toEqual([
       [
-        'GET /v1/entities returned the skipToken it was sent; ending the listing',
-        { type: 'LogSource' },
+        'GET /v1/entities',
+        {
+          status: 'invalid_body',
+          ms: expect.any(Number) as number,
+          attempt: 1,
+          trace: TRACE_ID,
+          reason: 'repeated_skip_token',
+        },
       ],
     ]);
   });

@@ -125,6 +125,7 @@ function parseErrorBody(text: string, token: string): { message?: string; target
   }
 }
 
+const REPEATED_SKIP_TOKEN = 'repeated_skip_token';
 const NOT_FIXABLE = 'this cannot be fixed by changing the arguments. Tell the user';
 const pagingFix = (pageSize: number) =>
   `call again with the same skip_token and a lower limit. Example: {"skip_token":"<same skip_token>","limit":${Math.max(1, Math.floor(pageSize / 2))}}`;
@@ -138,7 +139,10 @@ function invalidBodyReason(cause: unknown): string {
       .map(issue => `${issue.path.join('.')}:${issue.code}`)
       .join(',');
   }
-  return cause instanceof ToolError ? 'next_page' : 'unknown';
+  if (cause instanceof ToolError) {
+    return cause.cause === REPEATED_SKIP_TOKEN ? 'repeated_skip_token' : 'next_page';
+  }
+  return 'unknown';
 }
 
 function rejectedRequest(
@@ -302,10 +306,14 @@ function entitiesEndpoint(
     url: buildEntitiesUrl(baseUrl, request),
     read: body => {
       const parsed = entitiesResponseSchema(request.type).parse(body);
-      return {
-        entities: parsed.entities,
-        skipToken: parseEntitiesNextPage(parsed.pageInfo.nextPage),
-      };
+      const skipToken = parseEntitiesNextPage(parsed.pageInfo.nextPage);
+      // A skipToken that points back at itself would make the caller page forever.
+      if (skipToken !== null && skipToken === request.skipToken) {
+        throw new ToolError('upstream_error', 'the SWO API repeated its paging token.', {
+          cause: REPEATED_SKIP_TOKEN,
+        });
+      }
+      return { entities: parsed.entities, skipToken };
     },
     logFields: page => ({ entities: page.entities.length }),
     mapError: (status, text, traceId) => mapEntitiesError(status, text, traceId, token),
@@ -428,22 +436,12 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
       logger.debug('GET /v1/logs request', { filter: JSON.stringify(logsRequest.filter) });
       return request(logsEndpoint(config.baseUrl, logsRequest, config.token), signal);
     },
-    async listEntities(entitiesRequest, signal) {
+    listEntities(entitiesRequest, signal) {
       logger.debug('GET /v1/entities request', {
         type: entitiesRequest.type,
         name: JSON.stringify(entitiesRequest.name ?? ''),
       });
-      const page = await request(
-        entitiesEndpoint(config.baseUrl, entitiesRequest, config.token),
-        signal
-      );
-      if (page.skipToken === null || page.skipToken !== entitiesRequest.skipToken) return page;
-      // Following a skipToken that points back at itself would page forever, so end the
-      // listing here; swo-cli guards its entity paging the same way.
-      logger.warn('GET /v1/entities returned the skipToken it was sent; ending the listing', {
-        type: entitiesRequest.type,
-      });
-      return { ...page, skipToken: null };
+      return request(entitiesEndpoint(config.baseUrl, entitiesRequest, config.token), signal);
     },
   };
 }
