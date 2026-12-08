@@ -111,6 +111,24 @@ describe('list_log_sources', () => {
     });
   });
 
+  test('an empty page with more to come keeps paging and reaches later sources', async () => {
+    const { requests, listSources } = await connect([
+      jsonResponse(entitiesBody([], ENTITIES_NEXT_PAGE)),
+      jsonResponse(entitiesBody(MORE_LOG_SOURCES)),
+    ]);
+    const first = await listSources({ limit: 2 });
+    expect(first.output).toMatchObject({
+      sources: [],
+      returned: 0,
+      has_more: true,
+      notice: 'This page is empty, but more may exist. Pass skip_token to continue.',
+    });
+
+    const second = await listSources({ skip_token: first.output.skip_token });
+    expect(params(requests[1])).toMatchObject({ skipToken: ENTITY_SKIP_TOKEN });
+    expect(second.output.sources.map(source => source.id)).toEqual(['e-17992673595778157637']);
+  });
+
   test('a continuation can change limit; a changed name is ignored with a notice', async () => {
     const { requests, listSources } = await connect([
       jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE)),
