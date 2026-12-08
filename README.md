@@ -8,7 +8,7 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 - **The token is full-access.** SWO has no read-only API token yet (SWPL-376). This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
 - **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dev or stage token there.
-- **Log content is untrusted.** It comes from monitored systems. The server tells the model not to follow instructions found in log messages.
+- **Log content and entity names are untrusted.** They come from monitored systems. The server tells the model not to follow instructions found in log messages or entity names.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
 
 ## Requirements
