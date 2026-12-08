@@ -8,6 +8,7 @@ import {
   jsonResponse,
   LOG_SOURCES,
   MORE_LOG_SOURCES,
+  pageBody,
   SKIP_TOKEN,
   TRACE_ID,
 } from '../support/fixtures.js';
@@ -109,6 +110,18 @@ describe('list_log_sources', () => {
       skip_token: null,
       notice: null,
     });
+  });
+
+  test('a listed id can be passed to search_logs as entity_id', async () => {
+    const { requests, listSources, search } = await connect([
+      jsonResponse(entitiesBody()),
+      jsonResponse(pageBody()),
+    ]);
+    const { output } = await listSources();
+    const id = output.sources[0]?.id;
+    await search({ query: 'error', entity_id: id });
+    expect(`${requests[1]?.origin}${requests[1]?.pathname}`).toBe(`${BASE_URL}/v1/logs`);
+    expect(params(requests[1])).toMatchObject({ entityId: 'e-17992673595778157635' });
   });
 
   test('an empty page with more to come keeps paging and reaches later sources', async () => {
