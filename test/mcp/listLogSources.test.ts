@@ -184,14 +184,25 @@ describe('list_log_sources', () => {
     expect(output.sources[0]?.display_name).toBe('x'.repeat(128));
   });
 
+  test.each([
+    ['control characters', '\u0001'.repeat(20)],
+    ['letters', 'yesterday'],
+    ['more than 40 characters', '2'.repeat(41)],
+  ])('replaces a time with %s by null', async (_name, time) => {
+    const source = { ...LOG_SOURCES[0], createdTime: time, lastSeenTime: time };
+    const { listSources } = await connect([jsonResponse(entitiesBody([source]))]);
+    const { output } = await listSources();
+    expect(output.sources[0]).toMatchObject({ last_seen: null, created: null });
+  });
+
   test('a full page of worst-case sources stays within the 100 KB budget', async () => {
     const sources = Array.from({ length: 100 }, (_, index) => ({
       id: `e-${String(index).padStart(62, '9')}`,
       type: 'LogSource',
       name: '€'.repeat(300),
       displayName: '中'.repeat(300),
-      createdTime: 'x'.repeat(40),
-      lastSeenTime: 'x'.repeat(40),
+      createdTime: '9'.repeat(40),
+      lastSeenTime: '9'.repeat(40),
     }));
     const nextPage = (char: string) => `/v1/entities?skipToken=${char.repeat(510)}==`;
     const { listSources } = await connect([

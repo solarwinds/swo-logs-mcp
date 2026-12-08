@@ -64,20 +64,30 @@ export type EntityType = (typeof ENTITY_TYPES)[number];
 
 const ENTITY_SKIP_TOKEN_PATTERN = /^[A-Za-z0-9+/_-]{1,512}={0,2}$/;
 const MAX_LISTED_ENTITY_ID_LENGTH = 64;
-const MAX_ENTITY_TIME_LENGTH = 40;
+const ENTITY_TIME_PATTERN = /^[0-9TZ:.+-]{1,40}$/;
 
-const nullableString = (max?: number) =>
-  (max === undefined ? z.string() : z.string().max(max))
+const nullableString = () =>
+  z
+    .string()
     .nullish()
     .transform(value => value ?? null);
+
+// Any other character could need a 6-byte JSON escape and break the 100 KB response budget;
+// a malformed time becomes null instead of failing the whole page.
+const entityTime = z
+  .string()
+  .regex(ENTITY_TIME_PATTERN)
+  .nullish()
+  .transform(value => value ?? null)
+  .catch(null);
 
 const apiEntitySchema = z.object({
   id: z.string().max(MAX_LISTED_ENTITY_ID_LENGTH).regex(ENTITY_ID_PATTERN),
   type: z.string(),
   name: z.string().default(''),
   displayName: nullableString(),
-  createdTime: nullableString(MAX_ENTITY_TIME_LENGTH),
-  lastSeenTime: nullableString(MAX_ENTITY_TIME_LENGTH),
+  createdTime: entityTime,
+  lastSeenTime: entityTime,
 });
 
 export type ApiEntity = z.infer<typeof apiEntitySchema>;
