@@ -1,8 +1,17 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect } from 'vitest';
+import type { EntityListItem } from '../../src/core/entityList.js';
 import type { SearchOutput } from '../../src/core/format.js';
 import { createServer } from '../../src/server.js';
 import { FAKE_TOKEN, FIXED_NOW, testConfig } from './fixtures.js';
+
+export type LogSourcesOutput = {
+  sources: EntityListItem[];
+  returned: number;
+  has_more: boolean;
+  skip_token: string | null;
+  notice: string | null;
+};
 
 const clients: Client[] = [];
 
@@ -47,7 +56,21 @@ export async function connect(upstream: Response[] | typeof fetch = []) {
     expect(result.content).toHaveLength(1);
     return text;
   };
-  return { client, requests, call, search, searchError };
+  const listSources = async (args?: Record<string, unknown>) => {
+    const { result, text } = await call('list_log_sources', args);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return { output: JSON.parse(text) as LogSourcesOutput, text };
+  };
+  const listSourcesError = async (args?: Record<string, unknown>) => {
+    const { result, text } = await call('list_log_sources', args);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return text;
+  };
+  return { client, requests, call, search, searchError, listSources, listSourcesError };
 }
 
 export async function closeClients(): Promise<void> {

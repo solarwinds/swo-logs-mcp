@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { SearchOutput } from '../../src/core/format.js';
-import { EVENTS, FAKE_TOKEN } from '../support/fixtures.js';
+import { EVENTS, FAKE_TOKEN, LOG_SOURCES } from '../support/fixtures.js';
+import type { LogSourcesOutput } from '../support/mcpClient.js';
 import { startMockServer, type MockServer } from '../support/mockServer.js';
 
 const ENTRY = 'dist/index.js';
@@ -74,8 +75,14 @@ describe('raw spawn', () => {
           method: 'tools/call',
           params: { name: 'search_logs', arguments: { query: 'hello', limit: 3 } },
         },
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: { name: 'list_log_sources', arguments: {} },
+        },
       ],
-      3
+      4
     );
 
     expect(code).toBe(0);
@@ -87,7 +94,7 @@ describe('raw spawn', () => {
     }
     const byId = new Map(messages.map(message => [message.id, message]));
     expect(byId.get(1)).toHaveProperty('result.serverInfo.name', 'swo-logs-mcp');
-    expect(byId.get(2)).toHaveProperty('result.tools.length', 2);
+    expect(byId.get(2)).toHaveProperty('result.tools.length', 3);
     const { result } = byId.get(3) as {
       result: { content: { type: string; text: string }[]; isError?: boolean };
     };
@@ -100,9 +107,17 @@ describe('raw spawn', () => {
     expect(output.events.map(event => event.id)).toEqual(EVENTS.map(event => event.id).reverse());
     expect(stdout).not.toContain(FAKE_TOKEN);
 
-    expect(mock.requests).toHaveLength(1);
+    const sources = byId.get(4) as { result: { content: { text: string }[] } };
+    const listed = JSON.parse(sources.result.content[0]!.text) as LogSourcesOutput;
+    expect(listed.sources.map(source => source.id)).toEqual(LOG_SOURCES.map(source => source.id));
+
+    expect(mock.requests.map(request => request.url.pathname).sort()).toEqual([
+      '/v1/entities',
+      '/v1/logs',
+    ]);
     expect(stderr).toContain('[swo-logs-mcp] info');
     expect(stderr).toContain('GET /v1/logs');
+    expect(stderr).toContain('GET /v1/entities');
     expect(stderr).not.toContain(FAKE_TOKEN);
     for (const event of EVENTS) expect(stderr).not.toContain(event.message);
   });

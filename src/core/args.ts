@@ -119,7 +119,7 @@ const ALIAS_FIXES: [string[], string][] = [
 const UNKNOWN_FIX =
   'the supported arguments are query, start_time, end_time, group, entity_id, order, limit and skip_token. Example: {"query":"error","start_time":"-1h"}';
 
-const normalizeKey = (key: string) => key.toLowerCase().replace(/[_-]/g, '');
+export const normalizeKey = (key: string) => key.toLowerCase().replace(/[_-]/g, '');
 
 function unknownKeyFix(key: string): string {
   const normalized = normalizeKey(key);
@@ -131,7 +131,7 @@ function unknownKeyFix(key: string): string {
   return ALIAS_FIXES.find(([aliases]) => aliases.includes(normalized))?.[1] ?? UNKNOWN_FIX;
 }
 
-function typeName(value: unknown): string {
+export function typeName(value: unknown): string {
   return Array.isArray(value) ? 'array' : typeof value;
 }
 

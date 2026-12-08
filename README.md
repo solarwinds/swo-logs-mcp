@@ -6,7 +6,7 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Security
 
-- **The token is full-access.** SWO has no read-only API token yet (SWPL-376). This server only sends `GET /v1/logs`, but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
+- **The token is full-access.** SWO has no read-only API token yet (SWPL-376). This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
 - **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dev or stage token there.
 - **Log content is untrusted.** It comes from monitored systems. The server tells the model not to follow instructions found in log messages.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
@@ -55,6 +55,7 @@ Known non-prod bases for `SWO_API_URL`:
 | Tool                | Description                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------ |
 | `search_logs`       | Matching events, newest first by default. Pass `skip_token` to continue.             |
+| `list_log_sources`  | Log sources (`LogSource` entities) with their ids. Pass `skip_token` to continue.    |
 | `get_search_syntax` | SWO Logs search syntax guide. Also available as resource `swo-logs://search-syntax`. |
 
 `search_logs` arguments. Called without arguments it returns a usage guide; for the latest events without a filter pass at least one argument, e.g. `{"order":"newest_first","end_time":"now"}`.
@@ -79,6 +80,24 @@ Results:
 
 Each `search_logs` call makes one upstream request with a 30 s timeout. It is retried once on HTTP 429, 502, 503, 504 or a network failure.
 
+`list_log_sources` arguments. Called without arguments it lists the first sources.
+
+| Arg          | Default | Description                                                                |
+| ------------ | ------- | -------------------------------------------------------------------------- |
+| `name`       | none    | Partial, case-insensitive match on the source name.                        |
+| `limit`      | 100     | Sources fetched per call, 1-100.                                           |
+| `skip_token` | none    | From the previous result. Continues that listing; only `limit` can change. |
+
+Results:
+
+- One text block of compact JSON: `sources` (`id`, `name`, `display_name` when it differs from `name`, `last_seen`, `created`), `returned`, `has_more`, `skip_token` and `notice`.
+- Pass a source `id` to `search_logs` as `entity_id`. A source `name` matches the `host` of its events, and `last_seen` shows whether it is still sending.
+- Sources are ordered by id, not by activity. Names are cut to 128 characters, which keeps a full page under 100 KB.
+- **Not every log sender is a log source.** Logs-only organizations send their logs through log sources. In full SWO organizations most logs come from other entities (hosts, Kubernetes pods), which this tool does not list; an empty result there says so. Filter those logs with `host:<name>` in `search_logs`.
+- Errors use the same plain-text format as `search_logs`, prefixed `list_log_sources error`.
+
+`list_log_sources` makes one `GET /v1/entities?type=LogSource` request per call, with the same timeout and retry as `search_logs`.
+
 ## Development
 
 Follow [Setup](#setup) first.
@@ -86,7 +105,8 @@ Follow [Setup](#setup) first.
 ### Layout
 
 - `src/index.ts`: entrypoint (config, stdio transport). `src/server.ts`: server and tool registration.
-- `src/tools`: tool handlers. `src/api`: SWO API client and response schema. `src/core`: argument validation, time parsing, skip tokens, output formatting, errors. `src/guidance`: server instructions, tool descriptions, syntax guide.
+- `src/tools`: tool handlers. `src/api`: SWO API client and response schemas. `src/core`: argument validation, time parsing, skip tokens, output formatting, errors.
+- Entity listing is generic: `src/core/entityList.ts` and `src/tools/entityList.ts` take the entity type from a small spec, and `src/tools/listLogSources.ts` is the `LogSource` spec. Allowed types are listed in `ENTITY_TYPES` (`src/api/schema.ts`). `src/guidance`: server instructions, tool descriptions, syntax guide.
 - `test/unit`, `test/mcp` (in-memory client), `test/stdio` (built server over stdio against a mock HTTP server).
 
 ### Checks

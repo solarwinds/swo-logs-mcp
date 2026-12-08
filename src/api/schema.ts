@@ -58,3 +58,51 @@ export function parseNextPage(nextPage: string): ParsedNextPage | null {
   if (!isValidEntityId(entityId)) throw invalid();
   return { skipToken, entityId };
 }
+
+export const ENTITY_TYPES = ['LogSource'] as const;
+export type EntityType = (typeof ENTITY_TYPES)[number];
+
+const ENTITY_SKIP_TOKEN_PATTERN = /^[A-Za-z0-9+/_-]{1,512}={0,2}$/;
+const MAX_LISTED_ENTITY_ID_LENGTH = 64;
+const MAX_ENTITY_TIME_LENGTH = 40;
+
+const nullableString = (max?: number) =>
+  (max === undefined ? z.string() : z.string().max(max))
+    .nullish()
+    .transform(value => value ?? null);
+
+const apiEntitySchema = z.object({
+  id: z.string().max(MAX_LISTED_ENTITY_ID_LENGTH).regex(ENTITY_ID_PATTERN),
+  type: z.string(),
+  name: z.string().default(''),
+  displayName: nullableString(),
+  createdTime: nullableString(MAX_ENTITY_TIME_LENGTH),
+  lastSeenTime: nullableString(MAX_ENTITY_TIME_LENGTH),
+});
+
+export type ApiEntity = z.infer<typeof apiEntitySchema>;
+
+export const entitiesResponseSchema = (type: EntityType) =>
+  z.object({
+    entities: z.array(apiEntitySchema.refine(entity => entity.type === type)),
+    pageInfo: z.object({ nextPage: z.string().default('') }).default({ nextPage: '' }),
+  });
+
+export const isValidEntitySkipToken = (token: string) => ENTITY_SKIP_TOKEN_PATTERN.test(token);
+
+// The upstream token is standard base64 and can contain a raw '+'. URLSearchParams would turn
+// that '+' into a space, so the value is cut from the raw query and only percent-decoded.
+export function parseEntitiesNextPage(nextPage: string): string | null {
+  if (nextPage === '') return null;
+  const invalid = () =>
+    new ToolError('upstream_error', 'the SWO API returned an unexpected response.');
+  const raw = /[?&]skipToken=([^&#]*)/.exec(nextPage)?.[1] ?? '';
+  let skipToken: string;
+  try {
+    skipToken = decodeURIComponent(raw);
+  } catch {
+    throw invalid();
+  }
+  if (!isValidEntitySkipToken(skipToken)) throw invalid();
+  return skipToken;
+}
