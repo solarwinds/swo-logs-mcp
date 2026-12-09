@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+*.tgz
+.DS_Store
+.nvmrc
+!.env.example
+.context
+
+# claude
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md

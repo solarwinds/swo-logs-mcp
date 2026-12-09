@@ -1,0 +1,92 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`tools/list > matches the committed snapshot in insertion order 1`] = `
+[
+  {
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "description": "Search SolarWinds Observability log events. Returns matching events (newest first by default), the effective search parameters, and skip_token when more may exist.
+Use it to find specific log lines or a bounded sample. Not for counting or trends: results are never authoritative counts.
+- query: SWO Logs search syntax (see get_search_syntax). Empty matches all.
+- start_time / end_time: ISO 8601 with zone, YYYY-MM-DD, relative (-15m, -2h, -7d) or now. Default: last 24h. Prefer narrow windows.
+- group (Log Group name, partial match) or entity_id (exact): optional scope, not both.
+- order: newest_first (default) or oldest_first. limit: events fetched per call, 1-200 (default 100).
+- skip_token: from the previous result; returns the next events of that search. Only limit can change with it.
+- A result is capped at 100 KB, so it can hold fewer events than limit. It can be empty while has_more is true.
+- Long messages are truncated (message_truncated).
+No arguments: returns a usage guide.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "end_time": {
+          "description": "Default now.",
+          "maxLength": 64,
+          "type": "string",
+        },
+        "entity_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string",
+        },
+        "group": {
+          "description": "Log Group name, partial match.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "limit": {
+          "description": "Events fetched per call. Default 100.",
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "order": {
+          "description": "Default newest_first.",
+          "enum": [
+            "newest_first",
+            "oldest_first",
+          ],
+          "type": "string",
+        },
+        "query": {
+          "description": "SWO Logs search syntax. Empty matches all events.",
+          "maxLength": 4096,
+          "type": "string",
+        },
+        "skip_token": {
+          "description": "skip_token from the previous result.",
+          "maxLength": 20000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "start_time": {
+          "description": "Default -24h.",
+          "maxLength": 64,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "search_logs",
+    "outputSchema": undefined,
+    "title": "Search logs",
+  },
+  {
+    "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Return the SWO Logs search syntax guide: operators, quoting, the host/program/severity attributes, JSON fields, examples, paging and limits. Call it when unsure how to write a query, or after an unexpectedly empty result. Same content as resource swo-logs://search-syntax.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object",
+    },
+    "name": "get_search_syntax",
+    "outputSchema": undefined,
+    "title": "Get search syntax",
+  },
+]
+`;

@@ -1,0 +1,55 @@
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { expect } from 'vitest';
+import type { SearchOutput } from '../../src/core/format.js';
+import { createServer } from '../../src/server.js';
+import { FAKE_TOKEN, FIXED_NOW, testConfig } from './fixtures.js';
+
+const clients: Client[] = [];
+
+export async function connect(upstream: Response[] | typeof fetch = []) {
+  const requests: URL[] = [];
+  const queue = Array.isArray(upstream) ? [...upstream] : null;
+  const fetchMock: typeof fetch = (input, init) => {
+    requests.push(new URL(input instanceof Request ? input.url : input));
+    if (!Array.isArray(upstream)) return upstream(input, init);
+    const response = queue?.shift();
+    return response ? Promise.resolve(response) : Promise.reject(new Error('no mock response'));
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createServer(testConfig, {
+    fetch: fetchMock,
+    now: () => FIXED_NOW,
+    sleep: () => Promise.resolve(),
+  });
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  clients.push(client);
+
+  const call = async (name: string, args?: Record<string, unknown>) => {
+    const result = await client.callTool(args === undefined ? { name } : { name, arguments: args });
+    expect(JSON.stringify(result)).not.toContain(FAKE_TOKEN);
+    const first = result.content[0];
+    const text = first?.type === 'text' ? first.text : '';
+    return { result, text };
+  };
+  const search = async (args?: Record<string, unknown>) => {
+    const { result, text } = await call('search_logs', args);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return JSON.parse(text) as SearchOutput;
+  };
+  const searchError = async (args?: Record<string, unknown>) => {
+    const { result, text } = await call('search_logs', args);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return text;
+  };
+  return { client, requests, call, search, searchError };
+}
+
+export async function closeClients(): Promise<void> {
+  await Promise.all(clients.splice(0).map(client => client.close()));
+}

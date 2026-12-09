@@ -1,0 +1,51 @@
+version: 2.1
+executors:
+  node:
+    docker:
+      - image: cimg/node:24.21.0
+    working_directory: ~/repo
+jobs:
+  prepare:
+    executor: node
+    steps:
+      - checkout
+      - run:
+          name: Ensure branch is current with main
+          command: git merge-base --is-ancestor origin/main HEAD
+      - restore_cache:
+          keys:
+            - npm-{{ checksum "package-lock.json" }}
+      - run: npm ci
+      - save_cache:
+          key: npm-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+      - persist_to_workspace:
+          root: ~/repo
+          paths:
+            - .
+  npm-run:
+    executor: node
+    parameters:
+      script:
+        type: string
+    steps:
+      - attach_workspace:
+          at: ~/repo
+      - run: npm run << parameters.script >>
+workflows:
+  ci:
+    jobs:
+      - prepare
+      - npm-run:
+          name: << matrix.script >>
+          requires:
+            - prepare
+          matrix:
+            parameters:
+              script:
+                - typecheck
+                - lint
+                - format:check
+                - test
+                - test:e2e

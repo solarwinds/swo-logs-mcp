@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "swo-logs-dev": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["--env-file-if-exists=.env", "dist/index.js"]
+    }
+  }
+}
