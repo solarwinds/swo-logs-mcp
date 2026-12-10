@@ -7,7 +7,6 @@ export const INSTRUCTIONS = [
   'Event times are when SWO received the event, in UTC.',
 ].join('\n');
 
-
 export const SEARCH_LOGS_DESCRIPTION = [
   'Search SolarWinds Observability log events. Returns matching events (newest first by default), the effective search parameters, and skip_token when more may exist.',
   'Use it to find specific log lines or a bounded sample. Not for counting or trends: results are never authoritative counts.',
