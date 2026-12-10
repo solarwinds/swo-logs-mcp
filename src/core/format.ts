@@ -94,6 +94,36 @@ function buildNotice(
   return notice === null ? CHANGED_PARAMETERS_NOTICE : `${CHANGED_PARAMETERS_NOTICE} ${notice}`;
 }
 
+export function selectCount(
+  fetched: number,
+  budget: number,
+  size: (count: number) => number,
+  eventSize: (index: number) => number
+): number {
+  //@ verify
+  //@ requires fetched >= 0
+  //@ ensures fetched === 0 ==> \result === 0
+  //@ ensures fetched >= 1 ==> 1 <= \result && \result <= fetched
+  //@ ensures fetched >= 1 ==> size(\result) <= budget || \result === 1
+  if (fetched <= 1 || size(fetched) <= budget) return fetched;
+  let count = 1;
+  let used = size(count);
+  while (count < fetched - 1) {
+    //@ invariant 1 <= count && count <= fetched - 1
+    //@ decreases fetched - count
+    const next = eventSize(count);
+    if (used + next > budget) break;
+    used += next;
+    count += 1;
+  }
+  while (count > 1 && size(count) > budget) {
+    //@ invariant 1 <= count && count <= fetched
+    //@ decreases count
+    count -= 1;
+  }
+  return count;
+}
+
 export function formatSearchResult(
   input: SearchResultInput,
   token: string,
@@ -132,24 +162,21 @@ export function formatSearchResult(
     return serialize(result);
   };
 
-  let count = fetched;
-  let text = render(count);
-  if (fetched > 1 && bytes(text) > RESPONSE_BUDGET_BYTES) {
-    count = 1;
-    text = render(count);
-    let used = bytes(text);
-    while (count < fetched - 1) {
-      const next = bytes(serialize(events[count])) + 1;
-      if (used + next > RESPONSE_BUDGET_BYTES) break;
-      used += next;
-      count += 1;
-    }
-    if (count > 1) text = render(count);
-    while (count > 1 && bytes(text) > RESPONSE_BUDGET_BYTES) {
-      count -= 1;
-      text = render(count);
-    }
-  }
+  const rendered = new Map<number, string>();
+  const renderOnce = (count: number): string => {
+    const cached = rendered.get(count);
+    if (cached !== undefined) return cached;
+    const text = render(count);
+    rendered.set(count, text);
+    return text;
+  };
+  const count = selectCount(
+    fetched,
+    RESPONSE_BUDGET_BYTES,
+    n => bytes(renderOnce(n)),
+    i => bytes(serialize(events[i])) + 1
+  );
+  const text = renderOnce(count);
   if (bytes(text) > RESPONSE_BUDGET_BYTES) {
     logger.warn('result exceeds the response budget with a single event', { bytes: bytes(text) });
   }

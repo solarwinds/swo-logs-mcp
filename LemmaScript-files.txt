@@ -1,0 +1,3 @@
+src/core/errors.ts
+src/core/format.ts
+src/api/logsClient.ts

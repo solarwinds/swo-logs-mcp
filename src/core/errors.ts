@@ -45,6 +45,13 @@ export class ToolError extends Error {
 }
 
 export function truncate(text: string, cap: number): string {
+  //@ verify
+  //@ requires cap >= 1
+  //@ ensures \result.length <= cap
+  //@ ensures text.startsWith(\result)
+  //@ ensures text.length <= cap ==> \result === text
+  //@ ensures text.length > cap ==> \result.length >= cap - 1
+  //@ ensures 0 < \result.length && \result.length < text.length ==> !(0xd800 <= text.charCodeAt(\result.length - 1) && text.charCodeAt(\result.length - 1) <= 0xdbff && 0xdc00 <= text.charCodeAt(\result.length) && text.charCodeAt(\result.length) <= 0xdfff)
   if (text.length <= cap) return text;
   const last = text.charCodeAt(cap - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? cap - 1 : cap);
@@ -79,10 +86,17 @@ export function toToolError(error: unknown): ToolError {
   return new ToolError('internal_error', 'unexpected internal error.', { cause: error });
 }
 
+function redactEscaped(text: string, token: string, escaped: string): string {
+  //@ verify
+  //@ requires token.length > 0 && escaped.length > 0
+  //@ ensures token.length >= 9 && !token.includes('[') && !token.includes(']') && escaped.length >= 9 && !escaped.includes('[') && !escaped.includes(']') ==> !\result.includes(token) && !\result.includes(escaped)
+  //@ ensures token.length >= 9 && !token.includes('[') && !token.includes(']') && escaped.length >= 9 && !escaped.includes('[') && !escaped.includes(']') ==> redactEscaped(\result, token, escaped) === \result
+  return text.split(token).join('[redacted]').split(escaped).join('[redacted]');
+}
+
 export function redact(text: string, token: string): string {
   if (token === '') return text;
-  const escaped = JSON.stringify(token).slice(1, -1);
-  return text.split(token).join('[redacted]').split(escaped).join('[redacted]');
+  return redactEscaped(text, token, JSON.stringify(token).slice(1, -1));
 }
 
 export function toToolResult(toolName: string, error: unknown, token: string): ToolErrorResult {

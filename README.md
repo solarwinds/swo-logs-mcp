@@ -97,6 +97,32 @@ npm run check   # typecheck, lint, format:check, unit + MCP tests, build + stdio
 
 Tests use mocks and a local mock HTTP server only. They never call a real SWO API and do not need `.env`.
 
+### Formal verification
+
+[LemmaScript](https://github.com/midspiral/LemmaScript) 0.6.20 (Tech Preview) translates `//@` annotations on the TS source to Dafny; Dafny 4.11.0 proves them. Needs `dafny` on `PATH`.
+
+```sh
+npm run verify   # lsc check --backend=dafny over LemmaScript-files.txt
+```
+
+`proofs/**/*.dfy.gen` is generated; `proofs/**/*.dfy` is the generated file plus proof additions (LemmaScript rejects non-additions). CI's `verify` job fails on a proof failure or stale generated files.
+
+| Function                                    | Proven                                                                                                                                                         |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `truncate` (`src/core/errors.ts`)           | For `cap >= 1`: length ≤ `cap`; prefix of input; input unchanged if it fits, else length ≥ `cap - 1`; never splits a surrogate pair. UTF-16 code-unit strings. |
+| `redactEscaped` (`src/core/errors.ts`)      | If token and escaped form are ≥ 9 chars without `[`/`]`: output contains neither; idempotent.                                                                  |
+| `selectCount` (`src/core/format.ts`)        | `fetched = 0` ⇒ 0; `fetched ≥ 1` ⇒ result in `[1, fetched]` and `size(result) ≤ budget` or result is 1.                                                        |
+| `clampRetryDelay` (`src/api/logsClient.ts`) | Result in `[0, 5000]`.                                                                                                                                         |
+
+Trusted, not proven:
+
+- LemmaScript's TS → Dafny translation. Numbers are mathematical integers (no NaN, Infinity, fractions); `clampRetryDelay` is proven over integers only, `parseRetryAfter` handles NaN before calling it.
+- `split`/`join`: `proofs/preambles/split.dfy` replaces LemmaScript's `split` axiom with a verified leftmost-match split mirroring ECMAScript `String.prototype.split`; that it matches JS is trusted. It is `opaque`: proofs use only its postconditions (join restores the input, no piece contains the separator).
+- `redact` derives the escaped form with `JSON.stringify` (unverified): for a bracket-free token it is bracket-free and no shorter. Config enforces token length ≥ 16 without `[`/`]`.
+- `selectCount` callbacks are modelled as pure functions; `formatSearchResult` memoizes `render`, which is deterministic.
+- UTF-16 strings use Dafny's deprecated `--unicode-char:false` mode.
+- Skip token ≤ 20,000 chars and response ≤ 100 KB depend on JSON/base64/UTF-8 byte counts; covered by tests only.
+
 ### Local configuration
 
 `.env` (gitignored) holds the [configuration](#configuration) for local runs. Leave a variable empty to use its default. Node loads it with `--env-file-if-exists=.env`; variables already set in your shell win over the file. The Inspector does not pass shell variables to the server, so there only `.env` applies (override with `-e NAME=value`).
