@@ -99,7 +99,7 @@ Tests use mocks and a local mock HTTP server only. They never call a real SWO AP
 Releases are published to npm by the GitHub Actions `Release` workflow using npm trusted publishing (OIDC) with provenance. No npm token is stored anywhere.
 
 1. Merge a PR to `main` that bumps `version` in `package.json` (and `package-lock.json`).
-2. Tag that commit on `main` and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
+2. Tag that commit on `main` and push the tag: `git tag -m v1.2.3 v1.2.3 && git push origin v1.2.3`.
 3. The workflow runs `npm run check` and verifies the release: the tag must equal `v<version>`, the commit must be on `main`, and the version must not be published yet.
 4. Approve the `npm` environment deployment in GitHub Actions. `publish` then runs `npm publish` (dist-tag `latest`, or `next` for pre-release versions such as `1.2.3-rc.1`).
 
