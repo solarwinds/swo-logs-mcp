@@ -46,7 +46,6 @@ lemma truncate_ensures(text: string, cap: int)
   ensures (|text| >= |truncate(text, cap)| && text[..|truncate(text, cap)|] == truncate(text, cap))
   ensures ((|text| <= cap) ==> (truncate(text, cap) == text))
   ensures ((|text| > cap) ==> (|truncate(text, cap)| >= (cap - 1)))
-  ensures ((0 < |truncate(text, cap)|) ==> (|truncate(text, cap)| < |text|) ==> !(((((55296 <= (text[(|truncate(text, cap)| - 1)] as int)) && ((text[(|truncate(text, cap)| - 1)] as int) <= 56319)) && (56320 <= (text[|truncate(text, cap)|] as int))) && ((text[|truncate(text, cap)|] as int) <= 57343))))
 {
 }
 

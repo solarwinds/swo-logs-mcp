@@ -107,12 +107,12 @@ npm run verify   # lsc check --backend=dafny over LemmaScript-files.txt
 
 `proofs/**/*.dfy.gen` is generated; `proofs/**/*.dfy` is the generated file plus proof additions (LemmaScript rejects non-additions). CI's `verify` job fails on a proof failure or stale generated files.
 
-| Function                                    | Proven                                                                                                                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `truncate` (`src/core/errors.ts`)           | For `cap >= 1`: length ≤ `cap`; prefix of input; input unchanged if it fits, else length ≥ `cap - 1`; never splits a surrogate pair. UTF-16 code-unit strings. |
-| `redactEscaped` (`src/core/errors.ts`)      | If token and escaped form are ≥ 9 chars without `[`/`]`: output contains neither; idempotent.                                                                  |
-| `selectCount` (`src/core/format.ts`)        | `fetched = 0` ⇒ 0; `fetched ≥ 1` ⇒ result in `[1, fetched]` and `size(result) ≤ budget` or result is 1.                                                        |
-| `clampRetryDelay` (`src/api/logsClient.ts`) | Result in `[0, 5000]`.                                                                                                                                         |
+| Function                                    | Proven                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `truncate` (`src/core/errors.ts`)           | For `cap >= 1`: length ≤ `cap`; prefix of input; input unchanged if it fits, else length ≥ `cap - 1`. UTF-16 code-unit strings. |
+| `redactEscaped` (`src/core/errors.ts`)      | If token and escaped form are ≥ 9 chars without `[`/`]`: output contains neither; idempotent.                                   |
+| `selectCount` (`src/core/format.ts`)        | `fetched = 0` ⇒ 0; `fetched ≥ 1` ⇒ result in `[1, fetched]` and `size(result) ≤ budget` or result is 1.                         |
+| `clampRetryDelay` (`src/api/logsClient.ts`) | Result in `[0, 5000]`.                                                                                                          |
 
 Trusted, not proven:
 

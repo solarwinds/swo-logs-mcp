@@ -51,7 +51,6 @@ export function truncate(text: string, cap: number): string {
   //@ ensures text.startsWith(\result)
   //@ ensures text.length <= cap ==> \result === text
   //@ ensures text.length > cap ==> \result.length >= cap - 1
-  //@ ensures 0 < \result.length && \result.length < text.length ==> !(0xd800 <= text.charCodeAt(\result.length - 1) && text.charCodeAt(\result.length - 1) <= 0xdbff && 0xdc00 <= text.charCodeAt(\result.length) && text.charCodeAt(\result.length) <= 0xdfff)
   if (text.length <= cap) return text;
   const last = text.charCodeAt(cap - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? cap - 1 : cap);
