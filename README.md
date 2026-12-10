@@ -6,8 +6,8 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Security
 
-- **The token is full-access.** SWO has no read-only API token yet (SWPL-376). This server only sends `GET /v1/logs`, but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
-- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dev or stage token there.
+- **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs`, but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
+- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dedicated test token there.
 - **Log content is untrusted.** It comes from monitored systems. The server tells the model not to follow instructions found in log messages.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
 
@@ -21,7 +21,7 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 The package is not on npm yet. Build it from source:
 
 ```sh
-git clone <repo-url> swo-logs-mcp
+git clone https://github.com/solarwinds/swo-logs-mcp.git
 cd swo-logs-mcp
 npm ci
 cp .env.example .env   # then fill in SWO_API_TOKEN, and SWO_API_URL or SWO_REGION
@@ -44,11 +44,6 @@ Environment variables only.
 | `SWO_LOGS_MCP_LOG_LEVEL` | no       | `error`, `warn`, `info` (default), `debug`. Diagnostics go to stderr.                                                                                               |
 
 An empty value counts as unset. Invalid configuration: the server writes one line to stderr and exits with code 1.
-
-Known non-prod bases for `SWO_API_URL`:
-
-- dev: `https://api.na-01.dev-ssp.solarwinds.com`
-- stage: `https://api.na-01.st-ssp.solarwinds.com`
 
 ## Tools
 
@@ -96,6 +91,17 @@ npm run check   # typecheck, lint, format:check, unit + MCP tests, build + stdio
 ```
 
 Tests use mocks and a local mock HTTP server only. They never call a real SWO API and do not need `.env`.
+
+`npm run check:package` builds and checks the npm tarball contents (`npm pack --dry-run`): only `dist/`, `package.json`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES`, a `bin` with a node shebang, and every runtime dependency (including transitive ones) named in `THIRD_PARTY_NOTICES`.
+
+### Releasing
+
+Releases are published to npm by the GitHub Actions `Release` workflow using npm trusted publishing (OIDC) with provenance. No npm token is stored anywhere.
+
+1. Merge a PR to `main` that bumps `version` in `package.json` (and `package-lock.json`).
+2. Tag that commit on `main` and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
+3. The workflow runs `npm run check` and verifies the release: the tag must equal `v<version>`, the commit must be on `main`, and the version must not be published yet.
+4. Approve the `npm` environment deployment in GitHub Actions. `publish` then runs `npm publish` (dist-tag `latest`, or `next` for pre-release versions such as `1.2.3-rc.1`).
 
 ### Local configuration
 

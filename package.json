@@ -3,6 +3,14 @@
   "version": "0.2.0",
   "description": "Local read-only MCP server for SolarWinds Observability Logs",
   "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solarwinds/swo-logs-mcp.git"
+  },
+  "homepage": "https://github.com/solarwinds/swo-logs-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/solarwinds/swo-logs-mcp/issues"
+  },
   "type": "module",
   "bin": {
     "swo-logs-mcp": "dist/index.js"
@@ -26,7 +34,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run test/unit test/mcp",
     "test:e2e": "npm run build && vitest run test/stdio",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run test:e2e",
+    "check:package": "npm run build && node --experimental-strip-types scripts/check-package.ts",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run test:e2e && npm run check:package",
     "inspector": "npx -y @modelcontextprotocol/inspector@2.13.0 -- node --env-file-if-exists=.env dist/index.js",
     "prepack": "npm run build"
   },
