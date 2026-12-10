@@ -55,10 +55,10 @@ function toOutputEvent(event: ApiEvent, token: string): OutputEvent {
   const message = redact(event.message, token);
   return {
     id: event.id,
-    time: event.time,
+    time: label(event.time),
     host: label(event.hostname),
     ...(event.program !== '' && { program: label(event.program) }),
-    ...(event.severity !== '' && { severity: event.severity }),
+    ...(event.severity !== '' && { severity: label(event.severity) }),
     message: truncate(message, MAX_MESSAGE_CHARS),
     ...(message.length > MAX_MESSAGE_CHARS && {
       message_truncated: true as const,
@@ -105,6 +105,10 @@ export function formatSearchResult(
   const resolvedEntityId =
     search.group === null ? null : (nextPage?.entityId ?? input.resolvedEntityId);
   const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
+  const serialize = (value: unknown) =>
+    JSON.stringify(value, (key, field: unknown) =>
+      typeof field === 'string' && key !== 'skip_token' ? redact(field, token) : field
+    );
 
   const render = (count: number): string => {
     const returned = events.slice(0, count);
@@ -125,7 +129,7 @@ export function formatSearchResult(
       skip_token: skipToken,
     };
     const result: SearchOutput = { ...output, notice: buildNotice(output, changed, continued) };
-    return redact(JSON.stringify(result), token);
+    return serialize(result);
   };
 
   let count = fetched;
@@ -135,7 +139,7 @@ export function formatSearchResult(
     text = render(count);
     let used = bytes(text);
     while (count < fetched - 1) {
-      const next = bytes(redact(JSON.stringify(events[count]), token)) + 1;
+      const next = bytes(serialize(events[count])) + 1;
       if (used + next > RESPONSE_BUDGET_BYTES) break;
       used += next;
       count += 1;

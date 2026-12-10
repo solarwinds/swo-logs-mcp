@@ -38,7 +38,7 @@ Environment variables only.
 
 | Env                      | Required | Description                                                                                                                                                         |
 | ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SWO_API_TOKEN`          | yes      | SWO API token. Must not be empty or contain whitespace or control characters.                                                                                       |
+| `SWO_API_TOKEN`          | yes      | SWO API token. At least 16 characters; no whitespace, control characters, `[` or `]`.                                                                               |
 | `SWO_REGION`             | no       | `na-01` (default), `na-02`, `eu-01`, `ap-01`. Case-insensitive. Maps to `https://api.<region>.cloud.solarwinds.com`.                                                |
 | `SWO_API_URL`            | no       | API base URL. Wins over `SWO_REGION`. `https` only (`http` allowed for `localhost`, `127.0.0.1`, `[::1]`). No credentials, query or hash. Path empty, `/` or `/v1`. |
 | `SWO_LOGS_MCP_LOG_LEVEL` | no       | `error`, `warn`, `info` (default), `debug`. Diagnostics go to stderr.                                                                                               |
