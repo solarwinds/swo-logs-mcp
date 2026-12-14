@@ -90,3 +90,45 @@ export function unauthorizedResponse(): Response {
     headers: { 'content-type': 'text/plain', 'x-trace': TRACE_ID },
   });
 }
+
+export const ENTITY_SKIP_TOKEN = 'bmV4dFBhZ2Ut+ZS0xMDAx/OTgxNjU5MDkzMzE5OTgzNQ==';
+export const PREVIOUS_ENTITY_SKIP_TOKEN = 'bmV4dFBhZ2UtZS0xMDAwMDAwMDAwMDAwMDAwMDAwMDAx';
+export const ENTITIES_NEXT_PAGE = `/v1/entities?type=LogSource&pageSize=2&skipToken=${ENTITY_SKIP_TOKEN}`;
+
+export const LOG_SOURCES = [
+  {
+    id: 'e-17992673595778157635',
+    type: 'LogSource',
+    name: 'web-01',
+    displayName: 'web-01',
+    createdTime: '2026-10-01T08:00:00Z',
+    lastSeenTime: '2026-11-04T11:58:00Z',
+    healthscore: { score: null, category: null },
+    attributes: { hostname: 'web-01', hostnameOrIP: 'web-01', logDestinationID: 'd-1' },
+  },
+  {
+    id: 'e-17992673595778157636',
+    type: 'LogSource',
+    name: '10.0.0.142',
+    displayName: 'Edge router',
+    createdTime: '2026-09-15T10:30:00Z',
+    lastSeenTime: '2026-10-20T07:00:00Z',
+    healthscore: { score: null, category: null },
+    attributes: { hostname: '10.0.0.142', hostnameOrIP: '10.0.0.142', logDestinationID: 'd-1' },
+  },
+];
+
+export const MORE_LOG_SOURCES = [
+  {
+    id: 'e-17992673595778157637',
+    type: 'LogSource',
+    name: 'db-01',
+    displayName: null,
+    createdTime: null,
+    lastSeenTime: null,
+  },
+];
+
+export function entitiesBody(entities: unknown[] = LOG_SOURCES, nextPage = '') {
+  return { entities, pageInfo: { nextPage, prevPage: '' } };
+}

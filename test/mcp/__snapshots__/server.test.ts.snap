@@ -26,6 +26,7 @@ No arguments: returns a usage guide.",
           "type": "string",
         },
         "entity_id": {
+          "description": "Exact entity ID, e.g. a log source id from list_log_sources.",
           "maxLength": 256,
           "minLength": 1,
           "pattern": "^[A-Za-z0-9._:-]+$",
@@ -73,6 +74,45 @@ No arguments: returns a usage guide.",
     "name": "search_logs",
     "outputSchema": undefined,
     "title": "Search logs",
+  },
+  {
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "description": "List SolarWinds Observability log sources (entities of type LogSource): id, name, display_name when it differs, last_seen and created, plus skip_token when more exist.
+Use it to find which log sources exist, check whether one is still sending (last_seen), or get an id to pass to search_logs as entity_id. A log source name matches the host of its events.
+Not every log sender is a log source: in full SWO organizations most logs come from hosts, Kubernetes pods and other entities that are not listed here.
+- name: partial, case-insensitive match. Omit to list all.
+- limit: sources fetched per call, 1-100 (default 100).
+- skip_token: from the previous result; returns the next sources. Only limit can change with it.
+Sources are ordered by id, not by activity. Names are cut to 128 characters. No arguments: lists the first sources.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "Items fetched per call. Default 100.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "name": {
+          "description": "Partial, case-insensitive name match. Omit to list all.",
+          "maxLength": 256,
+          "type": "string",
+        },
+        "skip_token": {
+          "description": "skip_token from the previous result.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "list_log_sources",
+    "outputSchema": undefined,
+    "title": "List log sources",
   },
   {
     "annotations": {
