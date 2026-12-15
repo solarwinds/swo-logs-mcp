@@ -77,11 +77,11 @@ Each `search_logs` call makes one upstream request with a 30 s timeout. It is re
 
 `list_log_sources` arguments. Called without arguments it lists the first sources.
 
-| Arg          | Default | Description                                                                |
-| ------------ | ------- | -------------------------------------------------------------------------- |
-| `name`       | none    | Partial, case-insensitive match on the source name.                        |
-| `limit`      | 100     | Sources fetched per call, 1-100.                                           |
-| `skip_token` | none    | From the previous result. Continues that listing; only `limit` can change. |
+| Arg          | Default | Description                                                                                        |
+| ------------ | ------- | -------------------------------------------------------------------------------------------------- |
+| `name`       | none    | Partial, case-insensitive match on the source name; `*` matches any characters, `?` one character. |
+| `limit`      | 100     | Sources fetched per call, 1-100.                                                                   |
+| `skip_token` | none    | From the previous result. Continues that listing; only `limit` can change.                         |
 
 Results:
 

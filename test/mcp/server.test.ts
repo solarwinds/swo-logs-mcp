@@ -100,6 +100,7 @@ describe('instructions', () => {
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('Not every log sender is a log source');
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('ordered by id, not by activity');
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('No arguments: lists the first sources.');
+    expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('* matches any characters, ? one character');
   });
 });
 

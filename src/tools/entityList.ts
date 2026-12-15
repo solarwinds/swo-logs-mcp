@@ -19,7 +19,8 @@ const ENTITY_LIST_INPUT_SCHEMA: JsonSchemaType = {
     name: {
       type: 'string',
       maxLength: MAX_ENTITY_NAME_LENGTH,
-      description: 'Partial, case-insensitive name match. Omit to list all.',
+      description:
+        'Partial, case-insensitive name match; * matches any characters, ? one character. Omit to list all.',
     },
     limit: {
       type: 'integer',

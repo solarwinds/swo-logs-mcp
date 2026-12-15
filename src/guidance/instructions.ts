@@ -39,7 +39,7 @@ export const LIST_LOG_SOURCES_DESCRIPTION = [
   'List SolarWinds Observability log sources (entities of type LogSource): id, name, display_name when it differs, last_seen and created, plus skip_token when more exist.',
   'Use it to find which log sources exist, check whether one is still sending (last_seen), or get an id to pass to search_logs as entity_id. A log source name matches the host of its events.',
   'Not every log sender is a log source: in full SWO organizations most logs come from hosts, Kubernetes pods and other entities that are not listed here.',
-  '- name: partial, case-insensitive match. Omit to list all.',
+  '- name: partial, case-insensitive match; * matches any characters, ? one character. Omit to list all.',
   '- limit: sources fetched per call, 1-100 (default 100).',
   '- skip_token: from the previous result; returns the next sources. Only limit can change with it.',
   'Sources are ordered by id, not by activity. Names are cut to 128 characters. No arguments: lists the first sources.',
