@@ -124,3 +124,7 @@ npx -y @modelcontextprotocol/inspector@2.13.0 --cli node --env-file-if-exists=.e
 - Log level: `SWO_LOGS_MCP_LOG_LEVEL=debug` (the filter is logged at `debug` only; the token and event content are never logged).
 - Claude Code: `/mcp`, `claude --debug=mcp`, logs in `~/Library/Caches/claude-cli-nodejs/<cwd>/mcp-logs-<server>/` (macOS).
 - Claude Desktop: logs in `~/Library/Logs/Claude/mcp*.log` (macOS).
+
+## License
+
+Use of this software is governed by the [SolarWinds Software Services Agreement](https://www.solarwinds.com/legal/software-services-agreement). See [LICENSE](LICENSE). Third-party open-source licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

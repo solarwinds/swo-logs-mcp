@@ -2,6 +2,7 @@
   "name": "@solarwinds/swo-logs-mcp",
   "version": "0.2.0",
   "description": "Local read-only MCP server for SolarWinds Observability Logs",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/solarwinds/swo-logs-mcp.git"
@@ -15,7 +16,8 @@
     "swo-logs-mcp": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES"
   ],
   "engines": {
     "node": ">=22.12"
