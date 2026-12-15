@@ -1,0 +1,67 @@
+name: ReversingLabs scan
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Workflow artifact holding the npm package tarball to scan; packs one when empty
+        type: string
+        default: ''
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        if: inputs.artifact == ''
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - if: inputs.artifact == ''
+        run: npm ci && npm pack
+      - uses: actions/download-artifact@v8
+        if: inputs.artifact != ''
+        with:
+          name: ${{ inputs.artifact }}
+      - name: Resolve package
+        id: pack
+        env:
+          IS_RELEASE: ${{ inputs.artifact != '' }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          file="solarwinds-swo-logs-mcp-$version.tgz"
+          test -f "$file"
+          if [ "$IS_RELEASE" != "true" ]; then
+            version="$version-${GITHUB_SHA::7}"
+          fi
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Scan
+        id: rl-scan
+        uses: reversinglabs/gh-action-rl-scanner-cloud-only@b61135055814f4da482de188fafe6c5d614f87a8 # v1.0.7
+        env:
+          RLPORTAL_ACCESS_TOKEN: ${{ secrets.RLPORTAL_ACCESS_TOKEN }}
+        with:
+          artifact-to-scan: ${{ steps.pack.outputs.file }}
+          rl-portal-server: solarwinds
+          rl-portal-org: SolarWinds
+          rl-portal-group: SaaS-Agents-SWO
+          rl-package-url: swo-logs-mcp/swo-logs-mcp@${{ steps.pack.outputs.version }}
+          report-path: rl-report
+      - name: Summary
+        if: success() || failure()
+        env:
+          STATUS: ${{ steps.rl-scan.outputs.status }}
+          DESCRIPTION: ${{ steps.rl-scan.outputs.description }}
+        run: echo "RL scan ${STATUS} - ${DESCRIPTION}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: rl-report
+          path: rl-report
+          if-no-files-found: ignore

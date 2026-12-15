@@ -125,6 +125,15 @@ npx -y @modelcontextprotocol/inspector@2.13.0 --cli node --env-file-if-exists=.e
 - Claude Code: `/mcp`, `claude --debug=mcp`, logs in `~/Library/Caches/claude-cli-nodejs/<cwd>/mcp-logs-<server>/` (macOS).
 - Claude Desktop: logs in `~/Library/Logs/Claude/mcp*.log` (macOS).
 
+### Releasing
+
+1. Bump `version` in `package.json` in a PR and merge it to `main`.
+2. Run the **Release** workflow from `main` (Actions → Release → Run workflow, or `gh workflow run release.yml`).
+
+The workflow runs `npm run check`, packs the npm tarball, scans that tarball with ReversingLabs Spectra Assure, and only on a passing scan creates the `v<version>` tag and a GitHub release with the tarball and its sha256 attached. If any step fails, no tag or release is created: fix it on `main` and run the workflow again with the same version. It refuses to run for a version whose tag already exists.
+
+The **ReversingLabs scan** workflow can also be run on its own; it scans a tarball of the current commit as `<version>-<short sha>` without releasing anything.
+
 ## License
 
 Use of this software is governed by the [SolarWinds Software Services Agreement](https://www.solarwinds.com/legal/software-services-agreement). See [LICENSE](LICENSE). Third-party open-source licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
