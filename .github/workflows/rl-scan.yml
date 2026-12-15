@@ -1,9 +1,12 @@
 name: ReversingLabs scan
 
 on:
-  push:
-    tags: ['v*']
   workflow_call:
+    inputs:
+      artifact:
+        description: Workflow artifact holding the npm package tarball to scan; packs one when empty
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -15,23 +18,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
+        if: inputs.artifact == ''
         with:
           node-version: 24.21.0
           cache: npm
-      - run: npm ci
-      - name: Pack
+      - if: inputs.artifact == ''
+        run: npm ci && npm pack
+      - uses: actions/download-artifact@v8
+        if: inputs.artifact != ''
+        with:
+          name: ${{ inputs.artifact }}
+      - name: Resolve package
         id: pack
         env:
           IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          file=$(npm pack --silent)
           version=$(node -p "require('./package.json').version")
-          if [ "$IS_RELEASE" = "true" ]; then
-            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
-              exit 1
-            fi
-          else
+          file="solarwinds-swo-logs-mcp-$version.tgz"
+          test -f "$file"
+          if [ "$IS_RELEASE" != "true" ]; then
             version="$version-${GITHUB_SHA::7}"
           fi
           echo "file=$file" >> "$GITHUB_OUTPUT"
