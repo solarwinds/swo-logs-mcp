@@ -3,6 +3,14 @@
   "version": "0.2.0",
   "description": "Local read-only MCP server for SolarWinds Observability Logs",
   "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solarwinds/swo-logs-mcp.git"
+  },
+  "homepage": "https://github.com/solarwinds/swo-logs-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/solarwinds/swo-logs-mcp/issues"
+  },
   "type": "module",
   "bin": {
     "swo-logs-mcp": "dist/index.js"
