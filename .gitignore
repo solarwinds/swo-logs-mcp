@@ -8,6 +8,7 @@ coverage/
 .nvmrc
 !.env.example
 .context
+rl-report/
 
 # claude
 .claude/settings.local.json
