@@ -31,7 +31,7 @@ jobs:
       - name: Resolve package
         id: pack
         env:
-          IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          IS_RELEASE: ${{ inputs.artifact != '' }}
         run: |
           version=$(node -p "require('./package.json').version")
           file="solarwinds-swo-logs-mcp-$version.tgz"

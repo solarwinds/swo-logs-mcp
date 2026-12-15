@@ -1,8 +1,7 @@
 name: Release
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,19 +13,27 @@ concurrency:
 jobs:
   pack:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24.21.0
           cache: npm
-      - name: Check tag matches package.json version
+      - name: Check release preconditions
+        id: version
         run: |
-          version=$(node -p "require('./package.json').version")
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases run only from main, not $GITHUB_REF"
             exit 1
           fi
+          version=$(node -p "require('./package.json').version")
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists; bump the version in package.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run check
       - name: Pack
@@ -47,7 +54,7 @@ jobs:
     secrets: inherit
 
   release:
-    needs: scan
+    needs: [pack, scan]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -55,11 +62,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: package
-      - name: Create GitHub release
+      - name: Create tag and GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pack.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" solarwinds-swo-logs-mcp-*.tgz* \
+          gh release create "v$VERSION" solarwinds-swo-logs-mcp-*.tgz* \
             --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
             --generate-notes
