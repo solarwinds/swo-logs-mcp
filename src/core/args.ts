@@ -1,5 +1,5 @@
 import { ENTITY_ID_PATTERN, MAX_SCOPE_LENGTH } from '../api/schema.js';
-import { invalidArgument, quoteValue, SKIP_TOKEN_FIX, truncate } from './errors.js';
+import { invalidArgument, quoteValue, SKIP_TOKEN_FIX } from './errors.js';
 import {
   decodeSkipToken,
   MAX_LIMIT,
@@ -20,6 +20,14 @@ import {
   timeFix,
   type TimeField,
 } from './time.js';
+import {
+  PAGING_ALIASES,
+  parseLimit,
+  readArgs,
+  SKIP_TOKEN_EXAMPLE,
+  typeName,
+  type ArgNames,
+} from './toolArgs.js';
 
 type ParsedArgs =
   | { kind: 'usage' }
@@ -33,10 +41,8 @@ type ParsedArgs =
     };
 
 const DEFAULT_LIMIT = 100;
-const MAX_KEY_LENGTH = 100;
 
 const QUERY_EXAMPLE = 'Example: {"query":"host:web-01 \\"connection refused\\""}';
-const SKIP_TOKEN_EXAMPLE = 'Example: {"skip_token":"<skip_token from the previous result>"}';
 
 const FIXES = {
   queryLength: `shorten the query or split the search. ${QUERY_EXAMPLE}`,
@@ -67,20 +73,7 @@ const KNOWN_EXAMPLES = new Map([
 ]);
 
 const ALIAS_FIXES: [string[], string][] = [
-  [
-    [
-      'cursor',
-      'nextcursor',
-      'skiptoken',
-      'nexttoken',
-      'pagetoken',
-      'nextpage',
-      'page',
-      'offset',
-      'after',
-    ],
-    FIXES.skip_token,
-  ],
+  [PAGING_ALIASES, FIXES.skip_token],
   [
     ['filter', 'q', 'search', 'text', 'message'],
     'put the search text in query. Example: {"query":"\\"connection refused\\"","start_time":"-1h"}',
@@ -116,33 +109,15 @@ const ALIAS_FIXES: [string[], string][] = [
   ],
 ];
 
-const UNKNOWN_FIX =
-  'the supported arguments are query, start_time, end_time, group, entity_id, order, limit and skip_token. Example: {"query":"error","start_time":"-1h"}';
+const ARG_NAMES: ArgNames = {
+  tool: 'search_logs',
+  examples: KNOWN_EXAMPLES,
+  aliasFixes: ALIAS_FIXES,
+  unknownFix:
+    'the supported arguments are query, start_time, end_time, group, entity_id, order, limit and skip_token. Example: {"query":"error","start_time":"-1h"}',
+};
 
-export const normalizeKey = (key: string) => key.toLowerCase().replace(/[_-]/g, '');
-
-function unknownKeyFix(key: string): string {
-  const normalized = normalizeKey(key);
-  for (const [name, example] of KNOWN_EXAMPLES) {
-    if (normalizeKey(name) === normalized) {
-      return `argument names are lowercase with underscores; use ${name}. ${example}`;
-    }
-  }
-  return ALIAS_FIXES.find(([aliases]) => aliases.includes(normalized))?.[1] ?? UNKNOWN_FIX;
-}
-
-export function typeName(value: unknown): string {
-  return Array.isArray(value) ? 'array' : typeof value;
-}
-
-function parseLimit(value: unknown): number {
-  const limit =
-    typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value.trim()) : value;
-  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
-    throw invalidArgument(`limit ${quoteValue(value)} is not valid.`, FIXES.limit);
-  }
-  return limit;
-}
+const parseSearchLimit = (value: unknown) => parseLimit(value, MAX_LIMIT, FIXES.limit);
 
 function parseSearch(args: Record<string, unknown>, now: Date): SearchParams {
   const strings: Partial<Record<StringField, string>> = {};
@@ -194,7 +169,7 @@ function parseSearch(args: Record<string, unknown>, now: Date): SearchParams {
     group: group ?? null,
     entity_id: entity_id ?? null,
     order: order as Order,
-    limit: args.limit === undefined ? DEFAULT_LIMIT : parseLimit(args.limit),
+    limit: args.limit === undefined ? DEFAULT_LIMIT : parseSearchLimit(args.limit),
   };
 }
 
@@ -218,17 +193,7 @@ function isChanged(args: Record<string, unknown>, token: SearchParams, now: Date
 }
 
 export function parseArgs(raw: unknown, now: () => Date): ParsedArgs {
-  const source = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {};
-  const unknown = Object.keys(source).find(key => !KNOWN_EXAMPLES.has(key));
-  if (unknown !== undefined) {
-    throw invalidArgument(
-      `search_logs has no argument named ${JSON.stringify(truncate(unknown, MAX_KEY_LENGTH))}.`,
-      unknownKeyFix(unknown)
-    );
-  }
-  const args = Object.fromEntries(
-    Object.entries(source).filter(([, value]) => value !== null && value !== undefined)
-  );
+  const args = readArgs(raw, ARG_NAMES);
   if (Object.keys(args).length === 0) return { kind: 'usage' };
   const current = now();
   if (args.skip_token === undefined) return { kind: 'search', search: parseSearch(args, current) };
@@ -245,7 +210,7 @@ export function parseArgs(raw: unknown, now: () => Date): ParsedArgs {
   } = decodeSkipToken(args.skip_token);
   const search = {
     ...token,
-    limit: args.limit === undefined ? token.limit : parseLimit(args.limit),
+    limit: args.limit === undefined ? token.limit : parseSearchLimit(args.limit),
   };
   return {
     kind: 'continue',

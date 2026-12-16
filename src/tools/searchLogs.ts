@@ -1,12 +1,11 @@
 import { fromJsonSchema, type JsonSchemaType, type McpServer } from '@modelcontextprotocol/server';
 import { ENTITY_ID_PATTERN, MAX_SCOPE_LENGTH } from '../api/schema.js';
 import { parseArgs } from '../core/args.js';
-import { toToolError, toToolResult } from '../core/errors.js';
 import { formatSearchResult } from '../core/format.js';
 import { MAX_LIMIT, MAX_QUERY_LENGTH, MAX_SKIP_TOKEN_LENGTH, ORDERS } from '../core/skipToken.js';
 import { MAX_TIME_LENGTH } from '../core/time.js';
 import { SEARCH_LOGS_DESCRIPTION, SEARCH_LOGS_USAGE } from '../guidance/instructions.js';
-import { passThrough, type ToolDeps } from './shared.js';
+import { passThrough, toolErrorResult, type ToolDeps } from './shared.js';
 
 const SEARCH_LOGS_INPUT_SCHEMA: JsonSchemaType = {
   type: 'object',
@@ -87,13 +86,7 @@ async function searchLogs(deps: ToolDeps, args: unknown, signal: AbortSignal) {
     );
     return { content: [{ type: 'text' as const, text }] };
   } catch (error) {
-    const toolError = toToolError(error);
-    if (toolError.code === 'internal_error') {
-      deps.logger.error('unexpected error', {
-        error: error instanceof Error ? (error.stack ?? error.message) : String(error),
-      });
-    }
-    return toToolResult('search_logs', toolError, deps.token);
+    return toolErrorResult(deps, 'search_logs', error);
   }
 }
 

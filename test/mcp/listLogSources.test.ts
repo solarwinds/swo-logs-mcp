@@ -154,6 +154,17 @@ describe('list_log_sources', () => {
     );
   });
 
+  test('a continuation with the same name after trimming has no changed notice', async () => {
+    const { requests, listSources } = await connect([
+      jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE)),
+      jsonResponse(entitiesBody(MORE_LOG_SOURCES)),
+    ]);
+    const first = await listSources({ name: 'web', limit: 2 });
+    const second = await listSources({ skip_token: first.output.skip_token, name: ' web ' });
+    expect(params(requests[1])).toMatchObject({ name: 'web' });
+    expect(second.output.notice).toBeNull();
+  });
+
   test.each<[string, Args, string]>([
     ['no sources', {}, `No log sources found. ${NOT_ALL_SENDERS}`],
     [
@@ -177,6 +188,21 @@ describe('list_log_sources', () => {
     const { output } = await listSources();
     expect(output.sources[0]?.name).toBe('host [redacted]');
     expect(output.sources[0]?.display_name).toBe('x'.repeat(128));
+  });
+
+  test('a source without a name is listed with an empty name', async () => {
+    const source = { ...MORE_LOG_SOURCES[0], name: null, displayName: 'Edge router' };
+    const { listSources } = await connect([jsonResponse(entitiesBody([source]))]);
+    const { output } = await listSources();
+    expect(output.sources).toEqual([
+      {
+        id: 'e-17992673595778157637',
+        name: '',
+        display_name: 'Edge router',
+        last_seen: null,
+        created: null,
+      },
+    ]);
   });
 
   test.each([
@@ -308,7 +334,7 @@ describe('list_log_sources upstream errors', () => {
     const first = await listSources({ limit: 2 });
     expect(await listSourcesError({ skip_token: first.output.skip_token })).toBe(
       [
-        'list_log_sources error (upstream_error): the SWO API returned an unexpected response.',
+        'list_log_sources error (upstream_error): the SWO API repeated its paging token.',
         'Fix: this cannot be fixed by changing the arguments. Tell the user that the SWO API response could not be read.',
         `trace_id: ${TRACE_ID}`,
       ].join('\n')
@@ -319,7 +345,7 @@ describe('list_log_sources upstream errors', () => {
     const { listSourcesError } = await connect([jsonResponse(entitiesBody(LOG_SOURCES))]);
     expect(await listSourcesError({ limit: 1 })).toBe(
       [
-        'list_log_sources error (upstream_error): the SWO API returned an unexpected response.',
+        'list_log_sources error (upstream_error): the SWO API returned more entities than requested.',
         'Fix: this cannot be fixed by changing the arguments. Tell the user that the SWO API response could not be read.',
         `trace_id: ${TRACE_ID}`,
       ].join('\n')

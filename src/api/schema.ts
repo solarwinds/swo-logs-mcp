@@ -72,8 +72,6 @@ const nullableString = () =>
     .nullish()
     .transform(value => value ?? null);
 
-// Any other character could need a 6-byte JSON escape and break the 100 KB response budget;
-// a malformed time becomes null instead of failing the whole page.
 const entityTime = z
   .string()
   .regex(ENTITY_TIME_PATTERN)
@@ -84,7 +82,10 @@ const entityTime = z
 const apiEntitySchema = z.object({
   id: z.string().max(MAX_LISTED_ENTITY_ID_LENGTH).regex(ENTITY_ID_PATTERN),
   type: z.string(),
-  name: z.string().default(''),
+  name: z
+    .string()
+    .nullish()
+    .transform(value => value ?? ''),
   displayName: nullableString(),
   createdTime: entityTime,
   lastSeenTime: entityTime,
@@ -100,8 +101,6 @@ export const entitiesResponseSchema = (type: EntityType) =>
 
 export const isValidEntitySkipToken = (token: string) => ENTITY_SKIP_TOKEN_PATTERN.test(token);
 
-// The upstream token is standard base64 and can contain a raw '+'. URLSearchParams would turn
-// that '+' into a space, so the value is cut from the raw query and only percent-decoded.
 export function parseEntitiesNextPage(nextPage: string): string | null {
   if (nextPage === '') return null;
   const invalid = () =>

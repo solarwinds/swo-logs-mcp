@@ -7,8 +7,7 @@ import {
   parseEntityListArgs,
   type EntityListSpec,
 } from '../core/entityList.js';
-import { toToolError, toToolResult } from '../core/errors.js';
-import { passThrough, type ToolDeps } from './shared.js';
+import { passThrough, toolErrorResult, type ToolDeps } from './shared.js';
 
 export type EntityListToolSpec = EntityListSpec & { title: string; description: string };
 
@@ -69,13 +68,7 @@ async function listEntities(
     );
     return { content: [{ type: 'text' as const, text }] };
   } catch (error) {
-    const toolError = toToolError(error);
-    if (toolError.code === 'internal_error') {
-      deps.logger.error('unexpected error', {
-        error: error instanceof Error ? (error.stack ?? error.message) : String(error),
-      });
-    }
-    return toToolResult(spec.tool, toolError, deps.token);
+    return toolErrorResult(deps, spec.tool, error);
   }
 }
 

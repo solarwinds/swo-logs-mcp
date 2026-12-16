@@ -7,9 +7,16 @@ import {
   type EntityType,
 } from '../api/schema.js';
 import type { Logger } from '../logger.js';
-import { normalizeKey, typeName } from './args.js';
 import { invalidArgument, invalidSkipToken, quoteValue, redact, truncate } from './errors.js';
 import { QUERY_FORBIDDEN_CHARS } from './skipToken.js';
+import {
+  PAGING_ALIASES,
+  parseLimit,
+  readArgs,
+  SKIP_TOKEN_EXAMPLE,
+  typeName,
+  type ArgNames,
+} from './toolArgs.js';
 
 export const MAX_ENTITY_LIMIT = 100;
 export const MAX_ENTITY_NAME_LENGTH = MAX_SCOPE_LENGTH;
@@ -17,10 +24,7 @@ export const MAX_ENTITY_SKIP_TOKEN_LENGTH = 4096;
 
 const DEFAULT_ENTITY_LIMIT = 100;
 const RESPONSE_BUDGET_BYTES = 100_000;
-// Keeps a full page of MAX_ENTITY_LIMIT items under RESPONSE_BUDGET_BYTES even when every
-// character takes 3 bytes, so a page never has to be cut and paging stays exact.
 const MAX_LABEL_LENGTH = 128;
-const MAX_KEY_LENGTH = 100;
 const UNSAFE_LABEL_CHARS = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]+/gu;
 
 export type EntityListSpec = {
@@ -55,7 +59,6 @@ export type EntityListResultInput = {
 
 const NAME_EXAMPLE = 'Example: {"name":"web"}';
 const LIMIT_EXAMPLE = 'Example: {"limit":50}';
-const SKIP_TOKEN_EXAMPLE = 'Example: {"skip_token":"<skip_token from the previous result>"}';
 
 const KNOWN_EXAMPLES = new Map([
   ['name', NAME_EXAMPLE],
@@ -71,20 +74,7 @@ const FIXES = {
 
 function aliasFixes(tool: string): [string[], string][] {
   return [
-    [
-      [
-        'cursor',
-        'nextcursor',
-        'skiptoken',
-        'nexttoken',
-        'pagetoken',
-        'nextpage',
-        'page',
-        'offset',
-        'after',
-      ],
-      FIXES.paging,
-    ],
+    [PAGING_ALIASES, FIXES.paging],
     [
       ['host', 'hostname', 'displayname', 'filter', 'search', 'query', 'q', 'source', 'match'],
       `put the name or part of it in name. ${NAME_EXAMPLE}`,
@@ -101,18 +91,12 @@ function aliasFixes(tool: string): [string[], string][] {
   ];
 }
 
-function unknownKeyFix(key: string, tool: string): string {
-  const normalized = normalizeKey(key);
-  for (const [name, example] of KNOWN_EXAMPLES) {
-    if (normalizeKey(name) === normalized) {
-      return `argument names are lowercase with underscores; use ${name}. ${example}`;
-    }
-  }
-  return (
-    aliasFixes(tool).find(([aliases]) => aliases.includes(normalized))?.[1] ??
-    `the supported arguments are name, limit and skip_token. ${NAME_EXAMPLE}`
-  );
-}
+const argNames = (tool: string): ArgNames => ({
+  tool,
+  examples: KNOWN_EXAMPLES,
+  aliasFixes: aliasFixes(tool),
+  unknownFix: `the supported arguments are name, limit and skip_token. ${NAME_EXAMPLE}`,
+});
 
 const skipTokenFix = (tool: string) =>
   `pass skip_token exactly as returned by the previous ${tool} result, or call ${tool} without skip_token to start from the beginning.`;
@@ -173,38 +157,16 @@ function parseName(value: unknown): string | null {
   return name;
 }
 
-function parseLimit(value: unknown): number {
-  const limit =
-    typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value.trim()) : value;
-  if (
-    typeof limit !== 'number' ||
-    !Number.isInteger(limit) ||
-    limit < 1 ||
-    limit > MAX_ENTITY_LIMIT
-  ) {
-    throw invalidArgument(`limit ${quoteValue(value)} is not valid.`, FIXES.limit);
-  }
-  return limit;
-}
+const parseEntityLimit = (value: unknown) => parseLimit(value, MAX_ENTITY_LIMIT, FIXES.limit);
 
 export function parseEntityListArgs(raw: unknown, spec: EntityListSpec): ParsedEntityListArgs {
-  const source = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {};
-  const unknown = Object.keys(source).find(key => !KNOWN_EXAMPLES.has(key));
-  if (unknown !== undefined) {
-    throw invalidArgument(
-      `${spec.tool} has no argument named ${JSON.stringify(truncate(unknown, MAX_KEY_LENGTH))}.`,
-      unknownKeyFix(unknown, spec.tool)
-    );
-  }
-  const args = Object.fromEntries(
-    Object.entries(source).filter(([, value]) => value !== null && value !== undefined)
-  );
+  const args = readArgs(raw, argNames(spec.tool));
   if (args.skip_token === undefined) {
     return {
       kind: 'list',
       params: {
         name: parseName(args.name),
-        limit: args.limit === undefined ? DEFAULT_ENTITY_LIMIT : parseLimit(args.limit),
+        limit: args.limit === undefined ? DEFAULT_ENTITY_LIMIT : parseEntityLimit(args.limit),
       },
     };
   }
@@ -222,7 +184,7 @@ export function parseEntityListArgs(raw: unknown, spec: EntityListSpec): ParsedE
     kind: 'continue',
     params: {
       name: token.name,
-      limit: args.limit === undefined ? token.limit : parseLimit(args.limit),
+      limit: args.limit === undefined ? token.limit : parseEntityLimit(args.limit),
     },
     after: token.after,
     changed,

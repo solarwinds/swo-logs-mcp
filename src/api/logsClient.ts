@@ -307,7 +307,6 @@ function entitiesEndpoint(
     url: buildEntitiesUrl(baseUrl, request),
     read: body => {
       const parsed = entitiesResponseSchema(request.type).parse(body);
-      // The response budget relies on pageSize; cutting extra entities would skip them silently.
       if (parsed.entities.length > request.pageSize) {
         throw new ToolError(
           'upstream_error',
@@ -318,7 +317,6 @@ function entitiesEndpoint(
         );
       }
       const skipToken = parseEntitiesNextPage(parsed.pageInfo.nextPage);
-      // A skipToken that points back at itself would make the caller page forever.
       if (skipToken !== null && skipToken === request.skipToken) {
         throw new ToolError('upstream_error', 'the SWO API repeated its paging token.', {
           cause: REPEATED_SKIP_TOKEN,
@@ -339,11 +337,16 @@ function readBody<T>(endpoint: Endpoint<T>, text: string, traceId: string | unde
   try {
     return endpoint.read(JSON.parse(text), traceId);
   } catch (cause) {
-    throw new ToolError('upstream_error', 'the SWO API returned an unexpected response.', {
-      fix: `${NOT_FIXABLE} that the SWO API response could not be read.`,
-      traceId,
-      cause,
-    });
+    const known = cause instanceof ToolError;
+    throw new ToolError(
+      known ? cause.code : 'upstream_error',
+      known ? cause.message : 'the SWO API returned an unexpected response.',
+      {
+        fix: `${NOT_FIXABLE} that the SWO API response could not be read.`,
+        traceId,
+        cause,
+      }
+    );
   }
 }
 
