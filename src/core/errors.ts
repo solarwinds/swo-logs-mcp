@@ -70,8 +70,8 @@ export function invalidArgument(message: string, fix: string): ToolError {
 export const SKIP_TOKEN_FIX =
   'pass skip_token exactly as returned by the previous search_logs result, or call search_logs without skip_token to start a new search.';
 
-export function invalidSkipToken(): ToolError {
-  return new ToolError('invalid_skip_token', 'skip_token is not valid.', { fix: SKIP_TOKEN_FIX });
+export function invalidSkipToken(fix = SKIP_TOKEN_FIX): ToolError {
+  return new ToolError('invalid_skip_token', 'skip_token is not valid.', { fix });
 }
 
 export function toToolError(error: unknown): ToolError {
