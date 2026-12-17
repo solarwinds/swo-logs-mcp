@@ -58,9 +58,9 @@ describe('region', () => {
 
 describe('api url', () => {
   test('https is accepted and normalized to the origin', () => {
-    expect(loadConfig(env({ SWO_API_URL: 'https://api.na-01.dev-ssp.solarwinds.com/' }))).toEqual({
+    expect(loadConfig(env({ SWO_API_URL: 'https://logs.example.com/' }))).toEqual({
       token: FAKE_TOKEN,
-      baseUrl: 'https://api.na-01.dev-ssp.solarwinds.com',
+      baseUrl: 'https://logs.example.com',
       logLevel: 'info',
     });
   });

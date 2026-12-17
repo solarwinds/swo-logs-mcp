@@ -1,13 +1,23 @@
 {
   "name": "@solarwinds/swo-logs-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local read-only MCP server for SolarWinds Observability Logs",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solarwinds/swo-logs-mcp.git"
+  },
+  "homepage": "https://github.com/solarwinds/swo-logs-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/solarwinds/swo-logs-mcp/issues"
+  },
   "type": "module",
   "bin": {
     "swo-logs-mcp": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_NOTICES"
   ],
   "engines": {
     "node": ">=22.12"
@@ -39,6 +49,7 @@
     "@types/node": "^22.20.5",
     "eslint": "^10.14.0",
     "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-no-comments": "^1.2.1",
     "lemmascript": "0.6.20",
     "prettier": "^3.9.10",
     "typescript": "~6.0.3",

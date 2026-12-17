@@ -10,6 +10,7 @@ coverage/
 .context
 *.dfy.base
 *.dfy.merged
+rl-report/
 
 # claude
 .claude/settings.local.json

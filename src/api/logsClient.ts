@@ -2,9 +2,18 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ZodError } from 'zod';
 import type { Config } from '../config.js';
 import { quoteValue, redact, ToolError, truncate } from '../core/errors.js';
-import { createLogger, type Logger } from '../logger.js';
+import { createLogger, type LogFields, type Logger } from '../logger.js';
 import { VERSION } from '../version.js';
-import { logsResponseSchema, parseNextPage, type ApiEvent, type ParsedNextPage } from './schema.js';
+import {
+  entitiesResponseSchema,
+  logsResponseSchema,
+  parseEntitiesNextPage,
+  parseNextPage,
+  type ApiEntity,
+  type ApiEvent,
+  type EntityType,
+  type ParsedNextPage,
+} from './schema.js';
 
 export type LogsRequest = {
   filter: string;
@@ -18,6 +27,16 @@ export type LogsRequest = {
 };
 
 export type LogsPage = { events: ApiEvent[]; nextPage: ParsedNextPage | null; traceId?: string };
+
+export type EntitiesRequest = {
+  type: EntityType;
+  name?: string;
+  pageSize: number;
+  skipToken?: string;
+};
+
+export type EntitiesPage = { entities: ApiEntity[]; skipToken: string | null };
+
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 export type LogsClientDeps = {
@@ -30,9 +49,19 @@ export type LogsClientDeps = {
 
 export type LogsClient = {
   search(request: LogsRequest, signal?: AbortSignal): Promise<LogsPage>;
+  listEntities(request: EntitiesRequest, signal?: AbortSignal): Promise<EntitiesPage>;
 };
 
-type Attempt = { page: LogsPage } | { error: ToolError; retryAfterMs?: number };
+type Endpoint<T> = {
+  path: string;
+  url: string;
+  read: (body: unknown, traceId: string | undefined) => T;
+  logFields: (result: T) => LogFields;
+  mapError: (status: number, text: string, traceId: string | undefined) => ToolError;
+  timeoutFix: string;
+};
+
+type Attempt<T> = { result: T } | { error: ToolError; retryAfterMs?: number };
 
 const TIMEOUT_MS = 30_000;
 const DEFAULT_RETRY_DELAY_MS = 1000;
@@ -44,7 +73,7 @@ const defaultSleep: Sleep = async (ms, signal) => {
   await delay(ms, undefined, { signal });
 };
 
-function buildUrl(baseUrl: string, request: LogsRequest): string {
+function buildLogsUrl(baseUrl: string, request: LogsRequest): string {
   const url = new URL(`${baseUrl}/v1/logs`);
   if (request.filter !== '') url.searchParams.set('filter', request.filter);
   url.searchParams.set('startTime', request.startTime);
@@ -61,6 +90,15 @@ function clampRetryDelay(ms: number): number {
   //@ verify
   //@ ensures 0 <= \result && \result <= MAX_RETRY_DELAY_MS
   return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, ms));
+}
+
+function buildEntitiesUrl(baseUrl: string, request: EntitiesRequest): string {
+  const url = new URL(`${baseUrl}/v1/entities`);
+  url.searchParams.set('type', request.type);
+  if (request.name !== undefined) url.searchParams.set('name', request.name);
+  url.searchParams.set('pageSize', String(request.pageSize));
+  if (request.skipToken !== undefined) url.searchParams.set('skipToken', request.skipToken);
+  return url.href;
 }
 
 function parseRetryAfter(header: string | null, now: Date): number {
@@ -93,6 +131,8 @@ function parseErrorBody(text: string, token: string): { message?: string; target
   }
 }
 
+const REPEATED_SKIP_TOKEN = 'repeated_skip_token';
+const TOO_MANY_ENTITIES = 'too_many_entities';
 const NOT_FIXABLE = 'this cannot be fixed by changing the arguments. Tell the user';
 const pagingFix = (pageSize: number) =>
   `call again with the same skip_token and a lower limit. Example: {"skip_token":"<same skip_token>","limit":${Math.max(1, Math.floor(pageSize / 2))}}`;
@@ -106,59 +146,36 @@ function invalidBodyReason(cause: unknown): string {
       .map(issue => `${issue.path.join('.')}:${issue.code}`)
       .join(',');
   }
-  return cause instanceof ToolError ? 'next_page' : 'unknown';
+  if (cause instanceof ToolError) {
+    return typeof cause.cause === 'string' ? cause.cause : 'next_page';
+  }
+  return 'unknown';
 }
 
-function mapHttpError(
-  status: number,
-  text: string,
+function rejectedRequest(
+  message: string | undefined,
+  target: string | undefined,
   traceId: string | undefined,
-  request: LogsRequest,
-  token: string
+  fix: string
+): ToolError {
+  const suffix = target === undefined ? '' : ` (target: ${target})`;
+  return new ToolError(
+    'invalid_request',
+    message === undefined
+      ? `the SWO API rejected the request${suffix}.`
+      : `the SWO API rejected the request: ${message}${suffix}`,
+    { traceId, fix }
+  );
+}
+
+function mapCommonHttpError(
+  status: number,
+  traceId: string | undefined,
+  access: string,
+  internalErrorFix?: string
 ): ToolError {
   const base = { traceId };
   switch (status) {
-    case 400: {
-      const { message, target } = parseErrorBody(text, token);
-      if (target === 'query.group') {
-        return new ToolError(
-          'group_not_found',
-          `no Log Group matched ${quoteValue(request.group ?? '')}.`,
-          {
-            ...base,
-            fix: 'check the Log Group name in SWO (partial, case-insensitive match), or search without group. Example: {"query":"error","start_time":"-1h"}',
-          }
-        );
-      }
-      if (message?.startsWith('Response is too large')) {
-        return new ToolError(
-          'response_too_large',
-          'the SWO API refused the search because the response would be too large.',
-          {
-            ...base,
-            fix:
-              request.skipToken === undefined
-                ? 'narrow the time range, lower limit, or make the query more specific. Example: {"query":"error","start_time":"-15m","limit":50}'
-                : pagingFix(request.pageSize),
-          }
-        );
-      }
-      if (message?.startsWith('Request is invalid') || target === 'query.filter') {
-        const detail = message === undefined ? '.' : `: ${message}`;
-        return new ToolError('invalid_request', `the SWO API rejected the query${detail}`, {
-          ...base,
-          fix: 'check quoting and operators: phrases in "double quotes", AND/OR/NOT uppercase, field:value without spaces, no OR or negation on severity. Example: {"query":"host:web-01 \\"connection refused\\""}. Full syntax: get_search_syntax.',
-        });
-      }
-      const suffix = target === undefined ? '' : ` (target: ${target})`;
-      return new ToolError(
-        'invalid_request',
-        message === undefined
-          ? `the SWO API rejected the request${suffix}.`
-          : `the SWO API rejected the request: ${message}${suffix}`,
-        { ...base, fix: 'check the parameter named in the message and call search_logs again.' }
-      );
-    }
     case 401:
       return new ToolError('unauthorized', 'the SWO API rejected the token.', {
         ...base,
@@ -167,7 +184,7 @@ function mapHttpError(
     case 403:
       return new ToolError('forbidden', 'the SWO API denied access.', {
         ...base,
-        fix: `${NOT_FIXABLE} that the token lacks access to logs.`,
+        fix: `${NOT_FIXABLE} that the token lacks access to ${access}.`,
       });
     case 404:
       return new ToolError('not_found', 'the SWO API endpoint was not found.', {
@@ -184,7 +201,7 @@ function mapHttpError(
       return new ToolError('upstream_error', 'the SWO API returned an internal error.', {
         ...base,
         retryable: true,
-        fix: 'if this repeats for the same query, simplify it (OR or negation on severity fails server-side).',
+        fix: internalErrorFix,
       });
     default:
       return new ToolError('upstream_error', `the SWO API returned HTTP ${status}.`, {
@@ -194,20 +211,148 @@ function mapHttpError(
   }
 }
 
-function parsePage(text: string, traceId: string | undefined): LogsPage {
-  try {
-    const body = logsResponseSchema.parse(JSON.parse(text));
-    return {
-      events: body.logs,
-      nextPage: parseNextPage(body.pageInfo.nextPage),
-      ...(traceId !== undefined && { traceId }),
-    };
-  } catch (cause) {
-    throw new ToolError('upstream_error', 'the SWO API returned an unexpected response.', {
-      fix: `${NOT_FIXABLE} that the SWO API response could not be read.`,
+function mapLogsError(
+  status: number,
+  text: string,
+  traceId: string | undefined,
+  request: LogsRequest,
+  token: string
+): ToolError {
+  if (status !== 400) {
+    return mapCommonHttpError(
+      status,
       traceId,
-      cause,
+      'logs',
+      'if this repeats for the same query, simplify it (OR or negation on severity fails server-side).'
+    );
+  }
+  const base = { traceId };
+  const { message, target } = parseErrorBody(text, token);
+  if (target === 'query.group') {
+    return new ToolError(
+      'group_not_found',
+      `no Log Group matched ${quoteValue(request.group ?? '')}.`,
+      {
+        ...base,
+        fix: 'check the Log Group name in SWO (partial, case-insensitive match), or search without group. Example: {"query":"error","start_time":"-1h"}',
+      }
+    );
+  }
+  if (message?.startsWith('Response is too large')) {
+    return new ToolError(
+      'response_too_large',
+      'the SWO API refused the search because the response would be too large.',
+      {
+        ...base,
+        fix:
+          request.skipToken === undefined
+            ? 'narrow the time range, lower limit, or make the query more specific. Example: {"query":"error","start_time":"-15m","limit":50}'
+            : pagingFix(request.pageSize),
+      }
+    );
+  }
+  if (message?.startsWith('Request is invalid') || target === 'query.filter') {
+    const detail = message === undefined ? '.' : `: ${message}`;
+    return new ToolError('invalid_request', `the SWO API rejected the query${detail}`, {
+      ...base,
+      fix: 'check quoting and operators: phrases in "double quotes", AND/OR/NOT uppercase, field:value without spaces, no OR or negation on severity. Example: {"query":"host:web-01 \\"connection refused\\""}. Full syntax: get_search_syntax.',
     });
+  }
+  return rejectedRequest(
+    message,
+    target,
+    traceId,
+    'check the parameter named in the message and call search_logs again.'
+  );
+}
+
+function mapEntitiesError(
+  status: number,
+  text: string,
+  traceId: string | undefined,
+  token: string
+): ToolError {
+  if (status !== 400) return mapCommonHttpError(status, traceId, 'entities');
+  const { message, target } = parseErrorBody(text, token);
+  return rejectedRequest(
+    message,
+    target,
+    traceId,
+    'check the argument named in the message and call the tool again.'
+  );
+}
+
+function logsEndpoint(baseUrl: string, request: LogsRequest, token: string): Endpoint<LogsPage> {
+  return {
+    path: '/v1/logs',
+    url: buildLogsUrl(baseUrl, request),
+    read: (body, traceId) => {
+      const parsed = logsResponseSchema.parse(body);
+      return {
+        events: parsed.logs,
+        nextPage: parseNextPage(parsed.pageInfo.nextPage),
+        ...(traceId !== undefined && { traceId }),
+      };
+    },
+    logFields: page => ({ events: page.events.length }),
+    mapError: (status, text, traceId) => mapLogsError(status, text, traceId, request, token),
+    timeoutFix:
+      request.skipToken === undefined
+        ? 'narrow the time range or make the query more specific. Example: {"query":"error","start_time":"-15m"}'
+        : pagingFix(request.pageSize),
+  };
+}
+
+function entitiesEndpoint(
+  baseUrl: string,
+  request: EntitiesRequest,
+  token: string
+): Endpoint<EntitiesPage> {
+  return {
+    path: '/v1/entities',
+    url: buildEntitiesUrl(baseUrl, request),
+    read: body => {
+      const parsed = entitiesResponseSchema(request.type).parse(body);
+      if (parsed.entities.length > request.pageSize) {
+        throw new ToolError(
+          'upstream_error',
+          'the SWO API returned more entities than requested.',
+          {
+            cause: TOO_MANY_ENTITIES,
+          }
+        );
+      }
+      const skipToken = parseEntitiesNextPage(parsed.pageInfo.nextPage);
+      if (skipToken !== null && skipToken === request.skipToken) {
+        throw new ToolError('upstream_error', 'the SWO API repeated its paging token.', {
+          cause: REPEATED_SKIP_TOKEN,
+        });
+      }
+      return { entities: parsed.entities, skipToken };
+    },
+    logFields: page => ({ entities: page.entities.length }),
+    mapError: (status, text, traceId) => mapEntitiesError(status, text, traceId, token),
+    timeoutFix:
+      request.skipToken === undefined
+        ? 'call again with a lower limit or a more specific name. Example: {"name":"web","limit":20}'
+        : pagingFix(request.pageSize),
+  };
+}
+
+function readBody<T>(endpoint: Endpoint<T>, text: string, traceId: string | undefined): T {
+  try {
+    return endpoint.read(JSON.parse(text), traceId);
+  } catch (cause) {
+    const known = cause instanceof ToolError;
+    throw new ToolError(
+      known ? cause.code : 'upstream_error',
+      known ? cause.message : 'the SWO API returned an unexpected response.',
+      {
+        fix: `${NOT_FIXABLE} that the SWO API response could not be read.`,
+        traceId,
+        cause,
+      }
+    );
   }
 }
 
@@ -223,19 +368,15 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
   };
   const cancelled = () => new ToolError('cancelled', 'the request was cancelled.');
 
-  async function attempt(
-    url: string,
-    request: LogsRequest,
+  async function attempt<T>(
+    endpoint: Endpoint<T>,
     number: number,
     signal?: AbortSignal
-  ): Promise<Attempt> {
+  ): Promise<Attempt<T>> {
     const timeout = AbortSignal.timeout(timeoutMs);
     const started = performance.now();
-    const log = (
-      status: string | number,
-      extra: { events?: number; trace?: string; reason?: string } = {}
-    ) =>
-      logger.info('GET /v1/logs', {
+    const log = (status: string | number, extra: LogFields = {}) =>
+      logger.info(`GET ${endpoint.path}`, {
         status,
         ms: Math.round(performance.now() - started),
         attempt: number,
@@ -245,7 +386,7 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
     let response: Response;
     let text: string;
     try {
-      response = await (deps.fetch ?? fetch)(url, {
+      response = await (deps.fetch ?? fetch)(endpoint.url, {
         method: 'GET',
         headers,
         redirect: 'error',
@@ -263,13 +404,7 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
           error: new ToolError(
             'timeout',
             `the SWO API did not respond within ${timeoutMs / 1000} seconds.`,
-            {
-              retryable: true,
-              fix:
-                request.skipToken === undefined
-                  ? 'narrow the time range or make the query more specific. Example: {"query":"error","start_time":"-15m"}'
-                  : pagingFix(request.pageSize),
-            }
+            { retryable: true, fix: endpoint.timeoutFix }
           ),
         };
       }
@@ -288,9 +423,9 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
     const traceId = cleanApiText(response.headers.get('x-trace'), config.token);
     if (response.status === 200) {
       try {
-        const page = parsePage(text, traceId);
-        log(200, { events: page.events.length, trace: traceId });
-        return { page };
+        const result = readBody(endpoint, text, traceId);
+        log(200, { ...endpoint.logFields(result), trace: traceId });
+        return { result };
       } catch (error) {
         const toolError = error as ToolError;
         log('invalid_body', { trace: traceId, reason: invalidBodyReason(toolError.cause) });
@@ -298,25 +433,35 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
       }
     }
     log(response.status, { trace: traceId });
-    const error = mapHttpError(response.status, text, traceId, request, config.token);
+    const error = endpoint.mapError(response.status, text, traceId);
     return RETRYABLE_STATUSES.includes(response.status)
       ? { error, retryAfterMs: parseRetryAfter(response.headers.get('retry-after'), now()) }
       : { error };
   }
 
+  async function request<T>(endpoint: Endpoint<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) throw cancelled();
+    const first = await attempt(endpoint, 1, signal);
+    if ('result' in first) return first.result;
+    if (first.retryAfterMs === undefined) throw first.error;
+    await sleep(first.retryAfterMs, signal).catch(() => undefined);
+    if (signal?.aborted) throw cancelled();
+    const second = await attempt(endpoint, 2, signal);
+    if ('result' in second) return second.result;
+    throw second.error;
+  }
+
   return {
-    async search(request, signal) {
-      if (signal?.aborted) throw cancelled();
-      const url = buildUrl(config.baseUrl, request);
-      logger.debug('GET /v1/logs request', { filter: JSON.stringify(request.filter) });
-      const first = await attempt(url, request, 1, signal);
-      if ('page' in first) return first.page;
-      if (first.retryAfterMs === undefined) throw first.error;
-      await sleep(first.retryAfterMs, signal).catch(() => undefined);
-      if (signal?.aborted) throw cancelled();
-      const second = await attempt(url, request, 2, signal);
-      if ('page' in second) return second.page;
-      throw second.error;
+    search(logsRequest, signal) {
+      logger.debug('GET /v1/logs request', { filter: JSON.stringify(logsRequest.filter) });
+      return request(logsEndpoint(config.baseUrl, logsRequest, config.token), signal);
+    },
+    listEntities(entitiesRequest, signal) {
+      logger.debug('GET /v1/entities request', {
+        type: entitiesRequest.type,
+        name: JSON.stringify(entitiesRequest.name ?? ''),
+      });
+      return request(entitiesEndpoint(config.baseUrl, entitiesRequest, config.token), signal);
     },
   };
 }

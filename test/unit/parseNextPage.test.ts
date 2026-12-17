@@ -1,17 +1,22 @@
 import { describe, expect, test } from 'vitest';
-import { parseNextPage } from '../../src/api/schema.js';
+import { parseEntitiesNextPage, parseNextPage } from '../../src/api/schema.js';
 import { ToolError } from '../../src/core/errors.js';
 import {
+  ENTITIES_NEXT_PAGE,
   ENTITY_ID,
+  ENTITY_SKIP_TOKEN,
   NEXT_PAGE,
   NEXT_PAGE_WITH_ENTITY,
   SKIP_TOKEN,
   skipTokenFor,
 } from '../support/fixtures.js';
 
-function expectUpstreamError(nextPage: string) {
+function expectUpstreamError(
+  nextPage: string,
+  parse: (nextPage: string) => unknown = parseNextPage
+) {
   try {
-    parseNextPage(nextPage);
+    parse(nextPage);
   } catch (error) {
     expect(error).toBeInstanceOf(ToolError);
     expect((error as ToolError).code).toBe('upstream_error');
@@ -56,5 +61,34 @@ describe('parseNextPage', () => {
     ['bad entityId', `/v1/logs?skipToken=${SKIP_TOKEN}&entityId=a%20b`],
   ])('rejects a malformed token: %s', (_name, nextPage) => {
     expectUpstreamError(nextPage);
+  });
+});
+
+describe('parseEntitiesNextPage', () => {
+  test('empty string means no next page', () => {
+    expect(parseEntitiesNextPage('')).toBeNull();
+  });
+
+  test('keeps a raw + and = padding of the base64 token', () => {
+    expect(parseEntitiesNextPage(ENTITIES_NEXT_PAGE)).toBe(ENTITY_SKIP_TOKEN);
+  });
+
+  test('percent-decodes the token and ignores every other param and the origin', () => {
+    expect(
+      parseEntitiesNextPage(
+        `https://evil.example/other?type=Host&pageSize=9999&skipToken=${encodeURIComponent(ENTITY_SKIP_TOKEN)}&foo=bar`
+      )
+    ).toBe(ENTITY_SKIP_TOKEN);
+  });
+
+  test.each([
+    ['missing', '/v1/entities?type=LogSource&pageSize=3'],
+    ['empty', '/v1/entities?skipToken='],
+    ['bad chars', '/v1/entities?skipToken=ab%20cd'],
+    ['broken percent-encoding', '/v1/entities?skipToken=ab%E0'],
+    ['too long', `/v1/entities?skipToken=${'A'.repeat(513)}`],
+    ['too much padding', '/v1/entities?skipToken=abc==='],
+  ])('rejects a malformed token: %s', (_name, nextPage) => {
+    expectUpstreamError(nextPage, parseEntitiesNextPage);
   });
 });

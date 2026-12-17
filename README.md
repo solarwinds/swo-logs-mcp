@@ -6,9 +6,9 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Security
 
-- **The token is full-access.** SWO has no read-only API token yet (SWPL-376). This server only sends `GET /v1/logs`, but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
-- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dev or stage token there.
-- **Log content is untrusted.** It comes from monitored systems. The server tells the model not to follow instructions found in log messages.
+- **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
+- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dedicated test token there.
+- **Log content and entity names are untrusted.** They come from monitored systems. The server tells the model not to follow instructions found in log messages or entity names.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
 
 ## Requirements
@@ -21,7 +21,7 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 The package is not on npm yet. Build it from source:
 
 ```sh
-git clone <repo-url> swo-logs-mcp
+git clone https://github.com/solarwinds/swo-logs-mcp.git
 cd swo-logs-mcp
 npm ci
 cp .env.example .env   # then fill in SWO_API_TOKEN, and SWO_API_URL or SWO_REGION
@@ -45,16 +45,12 @@ Environment variables only.
 
 An empty value counts as unset. Invalid configuration: the server writes one line to stderr and exits with code 1.
 
-Known non-prod bases for `SWO_API_URL`:
-
-- dev: `https://api.na-01.dev-ssp.solarwinds.com`
-- stage: `https://api.na-01.st-ssp.solarwinds.com`
-
 ## Tools
 
 | Tool                | Description                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------ |
 | `search_logs`       | Matching events, newest first by default. Pass `skip_token` to continue.             |
+| `list_log_sources`  | Log sources (`LogSource` entities) with their ids. Pass `skip_token` to continue.    |
 | `get_search_syntax` | SWO Logs search syntax guide. Also available as resource `swo-logs://search-syntax`. |
 
 `search_logs` arguments. Called without arguments it returns a usage guide; for the latest events without a filter pass at least one argument, e.g. `{"order":"newest_first","end_time":"now"}`.
@@ -79,6 +75,24 @@ Results:
 
 Each `search_logs` call makes one upstream request with a 30 s timeout. It is retried once on HTTP 429, 502, 503, 504 or a network failure.
 
+`list_log_sources` arguments. Called without arguments it lists the first sources.
+
+| Arg          | Default | Description                                                                                        |
+| ------------ | ------- | -------------------------------------------------------------------------------------------------- |
+| `name`       | none    | Partial, case-insensitive match on the source name; `*` matches any characters, `?` one character. |
+| `limit`      | 100     | Sources fetched per call, 1-100.                                                                   |
+| `skip_token` | none    | From the previous result. Continues that listing; only `limit` can change.                         |
+
+Results:
+
+- One text block of compact JSON: `sources` (`id`, `name`, `display_name` when it differs from `name`, `last_seen`, `created`), `returned`, `has_more`, `skip_token` and `notice`.
+- Pass a source `id` to `search_logs` as `entity_id`. A source `name` matches the `host` of its events, and `last_seen` shows whether it is still sending.
+- Sources are ordered by id, not by activity. Names are cut to 128 characters, which keeps a full page under 100 KB.
+- **Not every log sender is a log source.** Logs-only organizations send their logs through log sources. In full SWO organizations most logs come from other entities (hosts, Kubernetes pods), which this tool does not list; an empty result there says so. Filter those logs with `host:<name>` in `search_logs`.
+- Errors use the same plain-text format as `search_logs`, prefixed `list_log_sources error`.
+
+`list_log_sources` makes one `GET /v1/entities?type=LogSource` request per call, with the same timeout and retry as `search_logs`.
+
 ## Development
 
 Follow [Setup](#setup) first.
@@ -86,7 +100,8 @@ Follow [Setup](#setup) first.
 ### Layout
 
 - `src/index.ts`: entrypoint (config, stdio transport). `src/server.ts`: server and tool registration.
-- `src/tools`: tool handlers. `src/api`: SWO API client and response schema. `src/core`: argument validation, time parsing, skip tokens, output formatting, errors. `src/guidance`: server instructions, tool descriptions, syntax guide.
+- `src/tools`: tool handlers. `src/api`: SWO API client and response schemas. `src/core`: argument validation, time parsing, skip tokens, output formatting, errors.
+- Entity listing is generic: `src/core/entityList.ts` and `src/tools/entityList.ts` take the entity type from a small spec, and `src/tools/listLogSources.ts` is the `LogSource` spec. Allowed types are listed in `ENTITY_TYPES` (`src/api/schema.ts`). `src/guidance`: server instructions, tool descriptions, syntax guide.
 - `test/unit`, `test/mcp` (in-memory client), `test/stdio` (built server over stdio against a mock HTTP server).
 
 ### Checks
@@ -155,3 +170,16 @@ npx -y @modelcontextprotocol/inspector@2.13.0 --cli node --env-file-if-exists=.e
 - Log level: `SWO_LOGS_MCP_LOG_LEVEL=debug` (the filter is logged at `debug` only; the token and event content are never logged).
 - Claude Code: `/mcp`, `claude --debug=mcp`, logs in `~/Library/Caches/claude-cli-nodejs/<cwd>/mcp-logs-<server>/` (macOS).
 - Claude Desktop: logs in `~/Library/Logs/Claude/mcp*.log` (macOS).
+
+### Releasing
+
+1. Bump `version` in `package.json` in a PR and merge it to `main`.
+2. Run the **Release** workflow from `main` (Actions → Release → Run workflow, or `gh workflow run release.yml`).
+
+The workflow runs `npm run check`, packs the npm tarball, scans that tarball with ReversingLabs Spectra Assure, and only on a passing scan creates the `v<version>` tag and a GitHub release with the tarball and its sha256 attached. If any step fails, no tag or release is created: fix it on `main` and run the workflow again with the same version. It refuses to run for a version whose tag already exists.
+
+The **ReversingLabs scan** workflow can also be run on its own; it scans a tarball of the current commit as `<version>-<short sha>` without releasing anything.
+
+## License
+
+Use of this software is governed by the [SolarWinds Software Services Agreement](https://www.solarwinds.com/legal/software-services-agreement). See [LICENSE](LICENSE). Third-party open-source licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

@@ -4,12 +4,17 @@ import { ToolError } from '../../src/core/errors.js';
 import { VERSION } from '../../src/version.js';
 import {
   BASE_URL,
+  ENTITIES_NEXT_PAGE,
   ENTITY_ID,
+  ENTITY_SKIP_TOKEN,
+  entitiesBody,
   EVENTS,
   FAKE_TOKEN,
   FIXED_NOW,
   jsonResponse,
+  LOG_SOURCES,
   pageBody,
+  PREVIOUS_ENTITY_SKIP_TOKEN,
   SKIP_TOKEN,
   testConfig,
   TRACE_ID,
@@ -215,5 +220,87 @@ describe('unreadable 200 body', () => {
         },
       ],
     ]);
+  });
+});
+
+describe('listEntities', () => {
+  test('sends type, name, pageSize and the upstream skipToken to /v1/entities', async () => {
+    const { client, fetchMock, sentUrl } = setup();
+    fetchMock.mockResolvedValueOnce(jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE)));
+    const page = await client.listEntities({
+      type: 'LogSource',
+      name: 'web',
+      pageSize: 2,
+      skipToken: PREVIOUS_ENTITY_SKIP_TOKEN,
+    });
+    const url = sentUrl();
+    expect(`${url.origin}${url.pathname}`).toBe(`${BASE_URL}/v1/entities`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      type: 'LogSource',
+      name: 'web',
+      pageSize: '2',
+      skipToken: PREVIOUS_ENTITY_SKIP_TOKEN,
+    });
+    expect(page.entities.map(entity => entity.id)).toEqual(LOG_SOURCES.map(source => source.id));
+    expect(page.skipToken).toBe(ENTITY_SKIP_TOKEN);
+  });
+
+  test('a skipToken that comes back unchanged fails as an unreadable body', async () => {
+    const info = vi.fn();
+    const noop = () => undefined;
+    const client = createLogsClient(testConfig, {
+      fetch: () => Promise.resolve(jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE))),
+      logger: { error: noop, warn: noop, info, debug: noop },
+    });
+    const error = await failure(
+      client.listEntities({ type: 'LogSource', pageSize: 2, skipToken: ENTITY_SKIP_TOKEN })
+    );
+    expect(error.code).toBe('upstream_error');
+    expect(error.traceId).toBe(TRACE_ID);
+    expect(info.mock.calls).toEqual([
+      [
+        'GET /v1/entities',
+        {
+          status: 'invalid_body',
+          ms: expect.any(Number) as number,
+          attempt: 1,
+          trace: TRACE_ID,
+          reason: 'repeated_skip_token',
+        },
+      ],
+    ]);
+  });
+
+  test('an entity of another type is logged as an unreadable body', async () => {
+    const info = vi.fn();
+    const noop = () => undefined;
+    const client = createLogsClient(testConfig, {
+      fetch: () =>
+        Promise.resolve(jsonResponse(entitiesBody([{ ...LOG_SOURCES[0], type: 'Host' }]))),
+      logger: { error: noop, warn: noop, info, debug: noop },
+    });
+    const error = await failure(client.listEntities({ type: 'LogSource', pageSize: 10 }));
+    expect(error.code).toBe('upstream_error');
+    expect(info.mock.calls).toEqual([
+      [
+        'GET /v1/entities',
+        {
+          status: 'invalid_body',
+          ms: expect.any(Number) as number,
+          attempt: 1,
+          trace: TRACE_ID,
+          reason: 'entities.0:custom',
+        },
+      ],
+    ]);
+  });
+
+  test('a timeout suggests a lower limit or a more specific name', async () => {
+    const { client, fetchMock } = setup({ timeoutMs: 20 });
+    fetchMock.mockImplementation(hangingFetch);
+    const error = await failure(client.listEntities({ type: 'LogSource', pageSize: 100 }));
+    expect(error.fix).toBe(
+      'call again with a lower limit or a more specific name. Example: {"name":"web","limit":20}'
+    );
   });
 });
