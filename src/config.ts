@@ -13,12 +13,18 @@ export class ConfigError extends Error {
 const REGIONS = ['na-01', 'na-02', 'eu-01', 'ap-01'];
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const ALLOWED_PATHS = ['', '/', '/v1', '/v1/'];
+const MIN_TOKEN_LENGTH = 16;
 
 function parseToken(raw: string | undefined): string {
   const token = (raw ?? '').trim();
   if (token === '') throw new ConfigError('SWO_API_TOKEN is not set. See README.');
   if (/[\s\p{Cc}]/u.test(token)) {
     throw new ConfigError('SWO_API_TOKEN contains whitespace or control characters. See README.');
+  }
+  if (token.length < MIN_TOKEN_LENGTH || /[[\]]/.test(token)) {
+    throw new ConfigError(
+      `SWO_API_TOKEN must be at least ${MIN_TOKEN_LENGTH} characters without [ or ]. See README.`
+    );
   }
   return token;
 }

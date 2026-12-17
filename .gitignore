@@ -8,6 +8,8 @@ coverage/
 .nvmrc
 !.env.example
 .context
+*.dfy.base
+*.dfy.merged
 rl-report/
 
 # claude

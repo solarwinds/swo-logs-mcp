@@ -20,7 +20,7 @@ export default defineConfig(
   },
   {
     plugins: { 'no-comments': noComments },
-    rules: { 'no-comments/disallowComments': ['error', { allow: ['/usr/bin/env'] }] },
+    rules: { 'no-comments/disallowComments': ['error', { allow: ['/usr/bin/env', '@'] }] },
   },
   {
     files: ['src/**/*.ts'],

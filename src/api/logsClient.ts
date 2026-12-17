@@ -86,6 +86,12 @@ function buildLogsUrl(baseUrl: string, request: LogsRequest): string {
   return url.href;
 }
 
+function clampRetryDelay(ms: number): number {
+  //@ verify
+  //@ ensures 0 <= \result && \result <= MAX_RETRY_DELAY_MS
+  return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, ms));
+}
+
 function buildEntitiesUrl(baseUrl: string, request: EntitiesRequest): string {
   const url = new URL(`${baseUrl}/v1/entities`);
   url.searchParams.set('type', request.type);
@@ -101,7 +107,7 @@ function parseRetryAfter(header: string | null, now: Date): number {
   if (/^\d+(\.\d+)?$/.test(value)) ms = Number(value) * 1000;
   else if (value !== '') ms = Date.parse(value) - now.getTime();
   if (Number.isNaN(ms)) return DEFAULT_RETRY_DELAY_MS;
-  return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, ms));
+  return clampRetryDelay(ms);
 }
 
 function cleanApiText(value: unknown, token: string): string | undefined {

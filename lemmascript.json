@@ -1,0 +1,11 @@
+{
+  "proof-dir": "proofs",
+  "string-semantics": "javascript-utf16",
+  "dafny-library": "local",
+  "dafny-preambles": {
+    "StringSplit": { "include": "proofs/preambles/split.dfy" },
+    "SeqJoin": { "include": "proofs/preambles/split.dfy" }
+  },
+  "run-log": false,
+  "unread-annotations": "error"
+}
