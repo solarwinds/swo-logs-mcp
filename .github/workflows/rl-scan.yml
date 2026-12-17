@@ -53,6 +53,7 @@ jobs:
           rl-portal-group: SaaS-Agents-SWO
           rl-package-url: swo-logs-mcp/swo-logs-mcp@${{ steps.pack.outputs.version }}
           report-path: rl-report
+          rl-verbose: true
       - name: Summary
         if: success() || failure()
         env:
