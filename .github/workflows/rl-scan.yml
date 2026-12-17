@@ -52,16 +52,10 @@ jobs:
           rl-portal-org: SolarWinds
           rl-portal-group: SaaS-Agents-SWO
           rl-package-url: swo-logs-mcp/swo-logs-mcp@${{ steps.pack.outputs.version }}
-          report-path: rl-report
+          rl-verbose: true
       - name: Summary
         if: success() || failure()
         env:
           STATUS: ${{ steps.rl-scan.outputs.status }}
           DESCRIPTION: ${{ steps.rl-scan.outputs.description }}
         run: echo "RL scan ${STATUS} - ${DESCRIPTION}" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        if: success() || failure()
-        with:
-          name: rl-report
-          path: rl-report
-          if-no-files-found: ignore
