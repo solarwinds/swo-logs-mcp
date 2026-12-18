@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@solarwinds/swo-logs-mcp)](https://www.npmjs.com/package/@solarwinds/swo-logs-mcp)
 
-> **Preview.** Not supported yet. Tools and output may change.
+> **In active development.** Tools and output may change.
 
 Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assistant search SolarWinds Observability (SWO) logs through the public API. Published to npm as [`@solarwinds/swo-logs-mcp`](https://www.npmjs.com/package/@solarwinds/swo-logs-mcp).
 
