@@ -1,13 +1,15 @@
 # swo-logs-mcp
 
-> **Preview.** Not published or supported yet. Package name, tools and output may change.
+[![npm](https://img.shields.io/npm/v/@solarwinds/swo-logs-mcp)](https://www.npmjs.com/package/@solarwinds/swo-logs-mcp)
 
-Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assistant search SolarWinds Observability (SWO) logs through the public API. The package will be published to npm and users will be able to run it directly from there.
+> **Preview.** Not supported yet. Tools and output may change.
+
+Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assistant search SolarWinds Observability (SWO) logs through the public API. Published to npm as [`@solarwinds/swo-logs-mcp`](https://www.npmjs.com/package/@solarwinds/swo-logs-mcp).
 
 ## Security
 
 - **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
-- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dedicated test token there.
+- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Build from source](#build-from-source): an agent working in this repo can read it, so put only a dedicated test token there.
 - **Log content and entity names are untrusted.** They come from monitored systems. The server tells the model not to follow instructions found in log messages or entity names.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
 
@@ -18,19 +20,32 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Setup
 
-The package is not on npm yet. Build it from source:
+Run the server with `npx -y @solarwinds/swo-logs-mcp` and pass the [configuration](#configuration) as environment variables.
+
+Claude Code (user scope, so the token stays out of any workspace):
 
 ```sh
-git clone https://github.com/solarwinds/swo-logs-mcp.git
-cd swo-logs-mcp
-npm ci
-cp .env.example .env   # then fill in SWO_API_TOKEN, and SWO_API_URL or SWO_REGION
-npm run build
+claude mcp add swo-logs --scope user -e SWO_API_TOKEN=<token> -e SWO_REGION=na-01 -- npx -y @solarwinds/swo-logs-mcp
 ```
 
-`.mcp.json` registers the build as project server `swo-logs-dev`, configured from `.env`. Once the repo is built, a Claude Code session started in this folder loads it automatically (it asks for approval the first time). After changing `src`, run `npm run build` again and reconnect via `/mcp`.
+Other MCP clients that run a local command over stdio:
 
-The build can also be hooked up to any other MCP client that runs a local command over stdio: point it at `node <repo>/dist/index.js` and pass the [configuration](#configuration) as environment variables, following that client's docs.
+```json
+{
+  "mcpServers": {
+    "swo-logs": {
+      "command": "npx",
+      "args": ["-y", "@solarwinds/swo-logs-mcp"],
+      "env": {
+        "SWO_API_TOKEN": "<token>",
+        "SWO_REGION": "na-01"
+      }
+    }
+  }
+}
+```
+
+Pin a version (`@solarwinds/swo-logs-mcp@0.3.1`) to control upgrades.
 
 ## Configuration
 
@@ -95,7 +110,19 @@ Results:
 
 ## Development
 
-Follow [Setup](#setup) first.
+### Build from source
+
+```sh
+git clone https://github.com/solarwinds/swo-logs-mcp.git
+cd swo-logs-mcp
+npm ci
+cp .env.example .env   # then fill in SWO_API_TOKEN, and SWO_API_URL or SWO_REGION
+npm run build
+```
+
+`.mcp.json` registers the build as project server `swo-logs-dev`, configured from `.env`. Once the repo is built, a Claude Code session started in this folder loads it automatically (it asks for approval the first time). After changing `src`, run `npm run build` again and reconnect via `/mcp`.
+
+Other MCP clients: point them at `node <repo>/dist/index.js` instead of `npx`.
 
 ### Layout
 
