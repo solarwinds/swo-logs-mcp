@@ -150,7 +150,7 @@ npx -y @modelcontextprotocol/inspector@2.13.0 --cli node --env-file-if-exists=.e
 1. Bump `version` in `package.json` in a PR and merge it to `main`.
 2. Run the **Release** workflow from `main` (Actions → Release → Run workflow, or `gh workflow run release.yml`).
 
-The workflow runs `npm run check`, packs the npm tarball, scans that tarball with ReversingLabs Spectra Assure, and only on a passing scan creates the `v<version>` tag and a GitHub release with the tarball and its sha256 attached. If any step fails, no tag or release is created: fix it on `main` and run the workflow again with the same version. It refuses to run for a version whose tag already exists.
+The workflow runs `npm run check`, packs the npm tarball, scans that tarball with ReversingLabs Spectra Assure, and only on a passing scan creates the `v<version>` tag and a GitHub release with the tarball and its sha256 attached, then publishes that same tarball to npm with provenance (npm trusted publishing, no token). If pack, check or scan fails, no tag or release is created: fix it on `main` and run the workflow again with the same version. It refuses to run for a version whose tag already exists, and npm never accepts the same version twice, so a failed publish after the release needs a new version or a manual `npm publish` of the release tarball.
 
 The **ReversingLabs scan** workflow can also be run on its own; it scans a tarball of the current commit as `<version>-<short sha>` without releasing anything.
 
