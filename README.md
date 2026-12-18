@@ -181,7 +181,7 @@ The workflow runs `npm run check`, packs the npm tarball, scans that tarball wit
 
 The **ReversingLabs scan** workflow can also be run on its own; it scans a tarball of the current commit as `<version>-<short sha>` without releasing anything.
 
-The scan runs in GitHub environment `rl-scan` (holds `RLPORTAL_ACCESS_TOKEN`) and the npm publish in environment `npm` (the only one npm trusted publishing accepts). Both are limited to `main`, so workflows changed on another branch get neither the token nor npm access.
+The npm publish runs in GitHub environment `npm`, limited to `main` and the only one npm trusted publishing accepts, so a workflow changed on another branch cannot publish.
 
 ## License
 
