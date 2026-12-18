@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ToolError } from '../core/errors.js';
+import { normalizeApiTime } from '../core/time.js';
 
 export const ENTITY_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
 export const MAX_SCOPE_LENGTH = 256;
@@ -25,6 +26,21 @@ export const logsResponseSchema = z.object({
 });
 
 export type ApiEvent = z.infer<typeof apiEventSchema>;
+
+const countSchema = z.number().int().nonnegative();
+
+const bucketTimeSchema = z.string().transform((value, ctx) => {
+  const time = normalizeApiTime(value);
+  if (time !== null) return time;
+  ctx.addIssue({ code: 'custom', message: 'invalid time' });
+  return z.NEVER;
+});
+
+export const velocityResponseSchema = z.object({
+  bucketSizeInSeconds: z.number().int().positive(),
+  totalCount: countSchema,
+  measurements: z.array(z.object({ time: bucketTimeSchema, value: countSchema })),
+});
 export type ParsedNextPage = { skipToken: string; entityId?: string };
 
 export const skipTokenAfterEvent = (eventId: string) =>

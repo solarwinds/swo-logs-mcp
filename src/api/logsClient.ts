@@ -9,22 +9,30 @@ import {
   logsResponseSchema,
   parseEntitiesNextPage,
   parseNextPage,
+  velocityResponseSchema,
   type ApiEntity,
   type ApiEvent,
   type EntityType,
   type ParsedNextPage,
 } from './schema.js';
 
-export type LogsRequest = {
+export type VelocityRequest = {
   filter: string;
   startTime: string;
   endTime: string;
-  direction: 'backward' | 'forward';
-  pageSize: number;
   group?: string;
   entityId?: string;
+};
+
+export type LogsRequest = VelocityRequest & {
+  direction: 'backward' | 'forward';
+  pageSize: number;
   skipToken?: string;
 };
+
+export type VelocityBucket = { time: string; count: number };
+
+export type Velocity = { bucketSeconds: number; total: number; buckets: VelocityBucket[] };
 
 export type LogsPage = { events: ApiEvent[]; nextPage: ParsedNextPage | null; traceId?: string };
 
@@ -49,6 +57,7 @@ export type LogsClientDeps = {
 
 export type LogsClient = {
   search(request: LogsRequest, signal?: AbortSignal): Promise<LogsPage>;
+  velocity(request: VelocityRequest, signal?: AbortSignal): Promise<Velocity>;
   listEntities(request: EntitiesRequest, signal?: AbortSignal): Promise<EntitiesPage>;
 };
 
@@ -73,15 +82,20 @@ const defaultSleep: Sleep = async (ms, signal) => {
   await delay(ms, undefined, { signal });
 };
 
-function buildLogsUrl(baseUrl: string, request: LogsRequest): string {
-  const url = new URL(`${baseUrl}/v1/logs`);
+function buildFilterUrl(baseUrl: string, path: string, request: VelocityRequest): URL {
+  const url = new URL(`${baseUrl}${path}`);
   if (request.filter !== '') url.searchParams.set('filter', request.filter);
   url.searchParams.set('startTime', request.startTime);
   url.searchParams.set('endTime', request.endTime);
-  url.searchParams.set('direction', request.direction);
-  url.searchParams.set('pageSize', String(request.pageSize));
   if (request.entityId !== undefined) url.searchParams.set('entityId', request.entityId);
   else if (request.group !== undefined) url.searchParams.set('group', request.group);
+  return url;
+}
+
+function buildLogsUrl(baseUrl: string, request: LogsRequest): string {
+  const url = buildFilterUrl(baseUrl, '/v1/logs', request);
+  url.searchParams.set('direction', request.direction);
+  url.searchParams.set('pageSize', String(request.pageSize));
   if (request.skipToken !== undefined) url.searchParams.set('skipToken', request.skipToken);
   return url.href;
 }
@@ -205,6 +219,24 @@ function mapCommonHttpError(
   }
 }
 
+function groupNotFound(group: string | undefined, traceId: string | undefined): ToolError {
+  return new ToolError('group_not_found', `no Log Group matched ${quoteValue(group ?? '')}.`, {
+    traceId,
+    fix: 'check the Log Group name in SWO (partial, case-insensitive match), or search without group. Example: {"query":"error","start_time":"-1h"}',
+  });
+}
+
+const isQueryError = (message: string | undefined, target: string | undefined) =>
+  message?.startsWith('Request is invalid') === true || target === 'query.filter';
+
+function invalidQuery(message: string | undefined, traceId: string | undefined): ToolError {
+  const detail = message === undefined ? '.' : `: ${message}`;
+  return new ToolError('invalid_request', `the SWO API rejected the query${detail}`, {
+    traceId,
+    fix: 'check quoting and operators: phrases in "double quotes", AND/OR/NOT uppercase, field:value without spaces, no OR or negation on severity. Example: {"query":"host:web-01 \\"connection refused\\""}. Full syntax: get_search_syntax.',
+  });
+}
+
 function mapLogsError(
   status: number,
   text: string,
@@ -220,24 +252,14 @@ function mapLogsError(
       'if this repeats for the same query, simplify it (OR or negation on severity fails server-side).'
     );
   }
-  const base = { traceId };
   const { message, target } = parseErrorBody(text, token);
-  if (target === 'query.group') {
-    return new ToolError(
-      'group_not_found',
-      `no Log Group matched ${quoteValue(request.group ?? '')}.`,
-      {
-        ...base,
-        fix: 'check the Log Group name in SWO (partial, case-insensitive match), or search without group. Example: {"query":"error","start_time":"-1h"}',
-      }
-    );
-  }
+  if (target === 'query.group') return groupNotFound(request.group, traceId);
   if (message?.startsWith('Response is too large')) {
     return new ToolError(
       'response_too_large',
       'the SWO API refused the search because the response would be too large.',
       {
-        ...base,
+        traceId,
         fix:
           request.skipToken === undefined
             ? 'narrow the time range, lower limit, or make the query more specific. Example: {"query":"error","start_time":"-15m","limit":50}'
@@ -245,18 +267,48 @@ function mapLogsError(
       }
     );
   }
-  if (message?.startsWith('Request is invalid') || target === 'query.filter') {
-    const detail = message === undefined ? '.' : `: ${message}`;
-    return new ToolError('invalid_request', `the SWO API rejected the query${detail}`, {
-      ...base,
-      fix: 'check quoting and operators: phrases in "double quotes", AND/OR/NOT uppercase, field:value without spaces, no OR or negation on severity. Example: {"query":"host:web-01 \\"connection refused\\""}. Full syntax: get_search_syntax.',
-    });
-  }
+  if (isQueryError(message, target)) return invalidQuery(message, traceId);
   return rejectedRequest(
     message,
     target,
     traceId,
     'check the parameter named in the message and call search_logs again.'
+  );
+}
+
+function mapVelocityError(
+  status: number,
+  text: string,
+  traceId: string | undefined,
+  request: VelocityRequest,
+  token: string
+): ToolError {
+  if (status === 404) {
+    return new ToolError(
+      'not_available',
+      'counting log events over time is not available in this SWO region yet.',
+      {
+        traceId,
+        fix: 'use search_logs with the same query instead; its results are samples, not counts. Tell the user that counts over time are not available in their SWO region yet.',
+      }
+    );
+  }
+  if (status !== 400) {
+    return mapCommonHttpError(
+      status,
+      traceId,
+      'logs',
+      'if this repeats for the same query, simplify it or narrow the time range.'
+    );
+  }
+  const { message, target } = parseErrorBody(text, token);
+  if (target === 'query.group') return groupNotFound(request.group, traceId);
+  if (isQueryError(message, target)) return invalidQuery(message, traceId);
+  return rejectedRequest(
+    message,
+    target,
+    traceId,
+    'check the parameter named in the message and call analyze_log_velocity again.'
   );
 }
 
@@ -294,6 +346,29 @@ function logsEndpoint(baseUrl: string, request: LogsRequest, token: string): End
       request.skipToken === undefined
         ? 'narrow the time range or make the query more specific. Example: {"query":"error","start_time":"-15m"}'
         : pagingFix(request.pageSize),
+  };
+}
+
+function velocityEndpoint(
+  baseUrl: string,
+  request: VelocityRequest,
+  token: string
+): Endpoint<Velocity> {
+  return {
+    path: '/v1/logs/velocity',
+    url: buildFilterUrl(baseUrl, '/v1/logs/velocity', request).href,
+    read: body => {
+      const parsed = velocityResponseSchema.parse(body);
+      return {
+        bucketSeconds: parsed.bucketSizeInSeconds,
+        total: parsed.totalCount,
+        buckets: parsed.measurements.map(({ time, value }) => ({ time, count: value })),
+      };
+    },
+    logFields: velocity => ({ buckets: velocity.buckets.length }),
+    mapError: (status, text, traceId) => mapVelocityError(status, text, traceId, request, token),
+    timeoutFix:
+      'narrow the time range or make the query more specific. Example: {"query":"error","start_time":"-6h"}',
   };
 }
 
@@ -449,6 +524,12 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
     search(logsRequest, signal) {
       logger.debug('GET /v1/logs request', { filter: JSON.stringify(logsRequest.filter) });
       return request(logsEndpoint(config.baseUrl, logsRequest, config.token), signal);
+    },
+    velocity(velocityRequest, signal) {
+      logger.debug('GET /v1/logs/velocity request', {
+        filter: JSON.stringify(velocityRequest.filter),
+      });
+      return request(velocityEndpoint(config.baseUrl, velocityRequest, config.token), signal);
     },
     listEntities(entitiesRequest, signal) {
       logger.debug('GET /v1/entities request', {

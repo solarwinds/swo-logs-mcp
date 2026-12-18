@@ -6,7 +6,7 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Security
 
-- **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
+- **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs`, `GET /v1/logs/velocity` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
 - **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dedicated test token there.
 - **Log content and entity names are untrusted.** They come from monitored systems. The server tells the model not to follow instructions found in log messages or entity names.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
@@ -47,11 +47,14 @@ An empty value counts as unset. Invalid configuration: the server writes one lin
 
 ## Tools
 
-| Tool                | Description                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `search_logs`       | Matching events, newest first by default. Pass `skip_token` to continue.             |
-| `list_log_sources`  | Log sources (`LogSource` entities) with their ids. Pass `skip_token` to continue.    |
-| `get_search_syntax` | SWO Logs search syntax guide. Also available as resource `swo-logs://search-syntax`. |
+| Tool                   | Description                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `search_logs`          | Matching events, newest first by default. Pass `skip_token` to continue.                           |
+| `analyze_log_velocity` | Count of matching events over time: total, peak, first and last non-zero bucket, series of counts. |
+| `list_log_sources`     | Log sources (`LogSource` entities) with their ids. Pass `skip_token` to continue.                  |
+| `get_search_syntax`    | SWO Logs search syntax guide. Also available as resource `swo-logs://search-syntax`.               |
+
+The server instructions steer the assistant to count first: `analyze_log_velocity` over the window, then `search_logs` with the same query on a narrow window around the first non-zero bucket or the peak.
 
 `search_logs` arguments. Called without arguments it returns a usage guide; for the latest events without a filter pass at least one argument, e.g. `{"order":"newest_first","end_time":"now"}`.
 
@@ -74,6 +77,27 @@ Results:
 - Errors are plain text: `search_logs error (<code>): …`, plus `Fix:`, `Retryable:` and `trace_id:` lines when they apply. Codes include `invalid_argument`, `invalid_skip_token`, `unauthorized`, `group_not_found`, `response_too_large`, `rate_limited`, `timeout`.
 
 Each `search_logs` call makes one upstream request with a 30 s timeout. It is retried once on HTTP 429, 502, 503, 504 or a network failure.
+
+`analyze_log_velocity` arguments. Called without arguments it returns a usage guide; to count all events in the last 24 hours, pass `{"start_time":"-24h"}`.
+
+| Arg                       | Default        | Description                                                           |
+| ------------------------- | -------------- | --------------------------------------------------------------------- |
+| `query`                   | empty          | SWO Logs search syntax, as in `search_logs`. Empty counts all events. |
+| `start_time` / `end_time` | `-24h` / `now` | Same formats as `search_logs`. The window can be at most 45 days.     |
+| `group` or `entity_id`    | none           | Scope: Log Group name (partial match) or exact entity ID. Not both.   |
+
+There is no paging, `order` or `limit`: one call counts the whole window. SWO picks the bucket size from the window length (for example 30 s for 1 hour, 24 min for 24 hours, 9 h for 30 days).
+
+Results:
+
+- One text block of compact JSON: the effective `search` parameters, `bucket_seconds`, `summary` (`total`, `buckets`, `peak`, `first_non_zero`, `last_non_zero`), `series` and `notice`.
+- `peak` is the earliest bucket with the highest count. `peak`, `first_non_zero` and `last_non_zero` are `{time, count}`, or `null` when nothing matched.
+- `series` holds `{time, count}` per bucket. Over 120 buckets, adjacent buckets are summed into at most 120 points and `series_bucket_seconds` gives the merged size. `summary` always uses the original buckets.
+- Bucket `time` is the bucket start in UTC; the first bucket can start before `start_time`.
+- `total` is the count SWO reports for the window. If it differs from the sum of the buckets, `notice` says so. With no matches, `notice` suggests how to widen the search.
+- Errors use the same plain-text format as `search_logs`, prefixed `analyze_log_velocity error`.
+
+`analyze_log_velocity` makes one `GET /v1/logs/velocity` request per call, with the same timeout and retry as `search_logs`. **Region availability:** that endpoint is rolling out by region. Where it is not available yet, the tool returns a `not_available` error that tells the assistant to use `search_logs` instead.
 
 `list_log_sources` arguments. Called without arguments it lists the first sources.
 

@@ -1,5 +1,9 @@
 import { describe, expect, test, vi } from 'vitest';
-import { createLogsClient, type LogsRequest } from '../../src/api/logsClient.js';
+import {
+  createLogsClient,
+  type LogsRequest,
+  type VelocityRequest,
+} from '../../src/api/logsClient.js';
 import { ToolError } from '../../src/core/errors.js';
 import { VERSION } from '../../src/version.js';
 import {
@@ -18,6 +22,7 @@ import {
   SKIP_TOKEN,
   testConfig,
   TRACE_ID,
+  velocityBody,
 } from '../support/fixtures.js';
 
 const request: LogsRequest = {
@@ -301,6 +306,125 @@ describe('listEntities', () => {
     const error = await failure(client.listEntities({ type: 'LogSource', pageSize: 100 }));
     expect(error.fix).toBe(
       'call again with a lower limit or a more specific name. Example: {"name":"web","limit":20}'
+    );
+  });
+});
+
+describe('velocity', () => {
+  const velocityRequest: VelocityRequest = {
+    filter: 'error',
+    startTime: '2026-11-03T12:00:00Z',
+    endTime: '2026-11-04T12:00:00Z',
+  };
+
+  test.each<[string, Partial<VelocityRequest>, Record<string, string>]>([
+    ['filter and window', {}, { filter: 'error' }],
+    ['group', { group: 'prod' }, { filter: 'error', group: 'prod' }],
+    [
+      'entityId over group, empty filter omitted',
+      { filter: '', group: 'prod', entityId: ENTITY_ID },
+      { entityId: ENTITY_ID },
+    ],
+  ])('sends %s to /v1/logs/velocity without paging params', async (_name, extra, expected) => {
+    const { client, fetchMock, sentUrl } = setup();
+    fetchMock.mockResolvedValueOnce(jsonResponse(velocityBody([1, 2])));
+    await client.velocity({ ...velocityRequest, ...extra });
+    const url = sentUrl();
+    expect(`${url.origin}${url.pathname}`).toBe(`${BASE_URL}/v1/logs/velocity`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      startTime: '2026-11-03T12:00:00Z',
+      endTime: '2026-11-04T12:00:00Z',
+      ...expected,
+    });
+  });
+
+  test('reads buckets, normalizes times and keeps counts above 2^31', async () => {
+    const { client, fetchMock } = setup();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        startTime: '2026-12-18T11:38:26Z',
+        endTime: '2026-12-18T12:38:27.753243554Z',
+        bucketSizeInSeconds: 90,
+        totalCount: 2 ** 40 + 1,
+        measurements: [
+          { time: '2026-12-18T11:37:30Z', value: 2 ** 40 },
+          { time: '2026-12-18T11:39:00.000000000Z', value: 1 },
+        ],
+      })
+    );
+    expect(await client.velocity(velocityRequest)).toEqual({
+      bucketSeconds: 90,
+      total: 2 ** 40 + 1,
+      buckets: [
+        { time: '2026-12-18T11:37:30Z', count: 2 ** 40 },
+        { time: '2026-12-18T11:39:00Z', count: 1 },
+      ],
+    });
+  });
+
+  test.each<[string, unknown, string]>([
+    ['a negative count', velocityBody([-1], { totalCount: 0 }), 'measurements.0.value:too_small'],
+    [
+      'a fractional count',
+      velocityBody([1.5], { totalCount: 0 }),
+      'measurements.0.value:invalid_type',
+    ],
+    [
+      'a count beyond 2^53',
+      velocityBody([2 ** 53], { totalCount: 0 }),
+      'measurements.0.value:too_big',
+    ],
+    [
+      'a missing totalCount',
+      { ...velocityBody([1]), totalCount: undefined },
+      'totalCount:invalid_type',
+    ],
+    [
+      'a zero bucket size',
+      { ...velocityBody([1]), bucketSizeInSeconds: 0 },
+      'bucketSizeInSeconds:too_small',
+    ],
+    [
+      'an unreadable bucket time',
+      { ...velocityBody([]), measurements: [{ time: 'yesterday', value: 1 }] },
+      'measurements.0.time:custom',
+    ],
+  ])('%s is an unreadable body', async (_name, body, reason) => {
+    const info = vi.fn();
+    const noop = () => undefined;
+    const client = createLogsClient(testConfig, {
+      fetch: () => Promise.resolve(jsonResponse(body)),
+      logger: { error: noop, warn: noop, info, debug: noop },
+    });
+    expect((await failure(client.velocity(velocityRequest))).code).toBe('upstream_error');
+    expect(info.mock.calls).toEqual([
+      [
+        'GET /v1/logs/velocity',
+        {
+          status: 'invalid_body',
+          ms: expect.any(Number) as number,
+          attempt: 1,
+          trace: TRACE_ID,
+          reason,
+        },
+      ],
+    ]);
+  });
+
+  test('429 is retried once', async () => {
+    const { client, fetchMock } = setup();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({}, 429))
+      .mockResolvedValueOnce(jsonResponse(velocityBody([4])));
+    expect((await client.velocity(velocityRequest)).total).toBe(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('a timeout suggests a narrower window', async () => {
+    const { client, fetchMock } = setup({ timeoutMs: 20 });
+    fetchMock.mockImplementation(hangingFetch);
+    expect((await failure(client.velocity(velocityRequest))).fix).toBe(
+      'narrow the time range or make the query more specific. Example: {"query":"error","start_time":"-6h"}'
     );
   });
 });

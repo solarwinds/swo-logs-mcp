@@ -3,6 +3,7 @@ import { createLogsClient, type LogsClientDeps } from './api/logsClient.js';
 import type { Config } from './config.js';
 import { INSTRUCTIONS } from './guidance/instructions.js';
 import { createLogger } from './logger.js';
+import { registerAnalyzeLogVelocity } from './tools/analyzeLogVelocity.js';
 import { registerListLogSources } from './tools/listLogSources.js';
 import { registerSearchLogs } from './tools/searchLogs.js';
 import { registerSearchSyntax } from './tools/searchSyntax.js';
@@ -23,6 +24,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     { instructions: INSTRUCTIONS }
   );
   registerSearchLogs(server, toolDeps);
+  registerAnalyzeLogVelocity(server, toolDeps);
   registerListLogSources(server, toolDeps);
   registerSearchSyntax(server);
   return server;
