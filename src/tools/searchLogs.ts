@@ -1,36 +1,18 @@
 import { fromJsonSchema, type JsonSchemaType, type McpServer } from '@modelcontextprotocol/server';
-import { ENTITY_ID_PATTERN, MAX_SCOPE_LENGTH } from '../api/schema.js';
 import { parseArgs } from '../core/args.js';
 import { formatSearchResult } from '../core/format.js';
-import { MAX_LIMIT, MAX_QUERY_LENGTH, MAX_SKIP_TOKEN_LENGTH, ORDERS } from '../core/skipToken.js';
-import { MAX_TIME_LENGTH } from '../core/time.js';
+import { MAX_LIMIT, MAX_SKIP_TOKEN_LENGTH, ORDERS } from '../core/skipToken.js';
 import { SEARCH_LOGS_DESCRIPTION, SEARCH_LOGS_USAGE } from '../guidance/instructions.js';
-import { passThrough, toolErrorResult, type ToolDeps } from './shared.js';
+import { filterInputProperties, passThrough, toolErrorResult, type ToolDeps } from './shared.js';
 
 const SEARCH_LOGS_INPUT_SCHEMA: JsonSchemaType = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    query: {
-      type: 'string',
-      maxLength: MAX_QUERY_LENGTH,
-      description: 'SWO Logs search syntax. Empty matches all events.',
-    },
-    start_time: { type: 'string', maxLength: MAX_TIME_LENGTH, description: 'Default -24h.' },
-    end_time: { type: 'string', maxLength: MAX_TIME_LENGTH, description: 'Default now.' },
-    group: {
-      type: 'string',
-      minLength: 1,
-      maxLength: MAX_SCOPE_LENGTH,
-      description: 'Log Group name, partial match.',
-    },
-    entity_id: {
-      type: 'string',
-      minLength: 1,
-      maxLength: MAX_SCOPE_LENGTH,
-      pattern: ENTITY_ID_PATTERN.source,
-      description: 'Exact entity ID, e.g. a log source id from list_log_sources.',
-    },
+    ...filterInputProperties({
+      query: 'SWO Logs search syntax. Empty matches all events.',
+      start_time: 'Default -24h.',
+    }),
     order: {
       type: 'string',
       enum: [...ORDERS],

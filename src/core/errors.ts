@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'unauthorized'
   | 'forbidden'
   | 'not_found'
+  | 'not_available'
   | 'rate_limited'
   | 'upstream_error'
   | 'timeout'

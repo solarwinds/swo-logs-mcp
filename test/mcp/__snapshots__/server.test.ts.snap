@@ -7,8 +7,8 @@ exports[`tools/list > matches the committed snapshot in insertion order 1`] = `
       "openWorldHint": true,
       "readOnlyHint": true,
     },
-    "description": "Search SolarWinds Observability log events. Returns matching events (newest first by default), the effective search parameters, and skip_token when more may exist.
-Use it to find specific log lines or a bounded sample. Not for counting or trends: results are never authoritative counts.
+    "description": "Search SolarWinds Observability log events. Returns a bounded sample of matching events (newest first by default), the effective search parameters, and skip_token when more may exist.
+how many / trend / spike / when did it start -> analyze_log_velocity; specific lines -> search_logs.
 - query: SWO Logs search syntax (see get_search_syntax). Empty matches all.
 - start_time / end_time: ISO 8601 with zone, YYYY-MM-DD, relative (-15m, -2h, -7d) or now. Default: last 24h. Prefer narrow windows.
 - group (Log Group name, partial match) or entity_id (exact): optional scope, not both.
@@ -74,6 +74,59 @@ No arguments: returns a usage guide.",
     "name": "search_logs",
     "outputSchema": undefined,
     "title": "Search logs",
+  },
+  {
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "description": "Count matching SolarWinds Observability log events over time. Returns the total, the peak, first and last non-zero buckets, and counts per time bucket (series, at most 120 points).
+how many / trend / spike / when did it start -> analyze_log_velocity; specific lines -> search_logs.
+Then call search_logs with the same query on a narrow window around first_non_zero or peak.
+- query: SWO Logs search syntax (see get_search_syntax). Empty counts all events.
+- start_time / end_time: as in search_logs. Default: last 24h. At most 45 days.
+- group (Log Group name, partial match) or entity_id (exact): optional scope, not both.
+- One call covers the whole window: no paging, order or limit. SWO picks the bucket size from the window length (bucket_seconds).
+- Bucket times are bucket starts in UTC; the first bucket can start before start_time.
+Not available in every SWO region yet; there it returns not_available, so use search_logs.
+No arguments: returns a usage guide.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "end_time": {
+          "description": "Default now.",
+          "maxLength": 64,
+          "type": "string",
+        },
+        "entity_id": {
+          "description": "Exact entity ID, e.g. a log source id from list_log_sources.",
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string",
+        },
+        "group": {
+          "description": "Log Group name, partial match.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "query": {
+          "description": "SWO Logs search syntax. Empty counts all events.",
+          "maxLength": 4096,
+          "type": "string",
+        },
+        "start_time": {
+          "description": "Default -24h. At most 45 days before end_time.",
+          "maxLength": 64,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "analyze_log_velocity",
+    "outputSchema": undefined,
+    "title": "Count log events over time",
   },
   {
     "annotations": {

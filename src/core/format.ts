@@ -1,4 +1,5 @@
 import { skipTokenAfterEvent, type ApiEvent, type ParsedNextPage } from '../api/schema.js';
+import { noMatchNotice } from '../guidance/instructions.js';
 import type { Logger } from '../logger.js';
 import { redact, truncate } from './errors.js';
 import { encodeSkipToken, type Order, type SearchParams } from './skipToken.js';
@@ -79,7 +80,7 @@ function buildNotice(
   } else if (returned === 0 && !hasMore && continued) {
     notice = 'No more matching events; the search is complete.';
   } else if (returned === 0 && !hasMore) {
-    notice = `No events matched between ${search.start_time} and ${search.end_time}. Try a wider time range, removing group/entity_id, or a simpler query. Malformed queries return no results instead of an error; see get_search_syntax.`;
+    notice = noMatchNotice(search.start_time, search.end_time);
   } else if (returned === 0) {
     notice =
       'No matching events in the part of the time range scanned so far; more of the range remains. Pass skip_token to keep scanning, or narrow the time range.';

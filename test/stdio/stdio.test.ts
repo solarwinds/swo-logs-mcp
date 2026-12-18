@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { SearchOutput } from '../../src/core/format.js';
+import type { VelocityOutput } from '../../src/core/velocity.js';
 import { EVENTS, FAKE_TOKEN, LOG_SOURCES } from '../support/fixtures.js';
 import type { LogSourcesOutput } from '../support/mcpClient.js';
 import { startMockServer, type MockServer } from '../support/mockServer.js';
@@ -81,8 +82,14 @@ describe('raw spawn', () => {
           method: 'tools/call',
           params: { name: 'list_log_sources', arguments: {} },
         },
+        {
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'tools/call',
+          params: { name: 'analyze_log_velocity', arguments: { query: 'hello' } },
+        },
       ],
-      4
+      5
     );
 
     expect(code).toBe(0);
@@ -94,7 +101,7 @@ describe('raw spawn', () => {
     }
     const byId = new Map(messages.map(message => [message.id, message]));
     expect(byId.get(1)).toHaveProperty('result.serverInfo.name', 'swo-logs-mcp');
-    expect(byId.get(2)).toHaveProperty('result.tools.length', 3);
+    expect(byId.get(2)).toHaveProperty('result.tools.length', 4);
     const { result } = byId.get(3) as {
       result: { content: { type: string; text: string }[]; isError?: boolean };
     };
@@ -111,13 +118,28 @@ describe('raw spawn', () => {
     const listed = JSON.parse(sources.result.content[0]!.text) as LogSourcesOutput;
     expect(listed.sources.map(source => source.id)).toEqual(LOG_SOURCES.map(source => source.id));
 
+    const counted = byId.get(5) as { result: { content: { text: string }[]; isError?: boolean } };
+    expect(counted.result.isError).toBeFalsy();
+    const velocity = JSON.parse(counted.result.content[0]!.text) as VelocityOutput;
+    expect(velocity.summary).toMatchObject({
+      total: 94,
+      buckets: 61,
+      peak: { time: '2026-11-03T20:00:00Z', count: 42 },
+    });
+
     expect(mock.requests.map(request => request.url.pathname).sort()).toEqual([
       '/v1/entities',
       '/v1/logs',
+      '/v1/logs/velocity',
     ]);
+    const velocityRequest = mock.requests.find(
+      request => request.url.pathname === '/v1/logs/velocity'
+    );
+    expect(velocityRequest?.url.searchParams.get('filter')).toBe('hello');
     expect(stderr).toContain('[swo-logs-mcp] info');
     expect(stderr).toContain('GET /v1/logs');
     expect(stderr).toContain('GET /v1/entities');
+    expect(stderr).toContain('GET /v1/logs/velocity');
     expect(stderr).not.toContain(FAKE_TOKEN);
     for (const event of EVENTS) expect(stderr).not.toContain(event.message);
   });

@@ -91,6 +91,11 @@ export function formatUtc(date: Date): string {
   return date.toISOString().replace('.000Z', 'Z');
 }
 
+export function normalizeApiTime(value: string): string | null {
+  const date = resolve(value.replace(/(\.\d{3})\d+/, '$1'), null);
+  return date ? formatUtc(date) : null;
+}
+
 export function resolveTimeRange(
   start: string,
   end: string,
