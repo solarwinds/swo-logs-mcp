@@ -181,6 +181,8 @@ The workflow runs `npm run check`, packs the npm tarball, scans that tarball wit
 
 The **ReversingLabs scan** workflow can also be run on its own; it scans a tarball of the current commit as `<version>-<short sha>` without releasing anything.
 
+The npm publish runs in GitHub environment `npm`, limited to `main` and the only one npm trusted publishing accepts, so a workflow changed on another branch cannot publish.
+
 ## License
 
 Use of this software is governed by the [SolarWinds Software Services Agreement](https://www.solarwinds.com/legal/software-services-agreement). See [LICENSE](LICENSE). Third-party open-source licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
