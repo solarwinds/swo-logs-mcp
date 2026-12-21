@@ -1,15 +1,13 @@
 # swo-logs-mcp
 
-[![npm](https://img.shields.io/npm/v/@solarwinds/swo-logs-mcp)](https://www.npmjs.com/package/@solarwinds/swo-logs-mcp)
+> **Preview.** Not published or supported yet. Package name, tools and output may change.
 
-> **In active development.** Tools and output may change.
-
-Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assistant search SolarWinds Observability (SWO) logs through the public API. Published to npm as [`@solarwinds/swo-logs-mcp`](https://www.npmjs.com/package/@solarwinds/swo-logs-mcp).
+Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assistant search SolarWinds Observability (SWO) logs through the public API. The package will be published to npm and users will be able to run it directly from there.
 
 ## Security
 
 - **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
-- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Build from source](#build-from-source): an agent working in this repo can read it, so put only a dedicated test token there.
+- **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Setup](#setup): an agent working in this repo can read it, so put only a dedicated test token there.
 - **Log content and entity names are untrusted.** They come from monitored systems. The server tells the model not to follow instructions found in log messages or entity names.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
 
@@ -20,32 +18,19 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Setup
 
-Run the server with `npx -y @solarwinds/swo-logs-mcp` and pass the [configuration](#configuration) as environment variables.
-
-Claude Code (user scope, so the token stays out of any workspace):
+The package is not on npm yet. Build it from source:
 
 ```sh
-claude mcp add swo-logs --scope user -e SWO_API_TOKEN=<token> -e SWO_REGION=na-01 -- npx -y @solarwinds/swo-logs-mcp
+git clone https://github.com/solarwinds/swo-logs-mcp.git
+cd swo-logs-mcp
+npm ci
+cp .env.example .env   # then fill in SWO_API_TOKEN, and SWO_API_URL or SWO_REGION
+npm run build
 ```
 
-Other MCP clients that run a local command over stdio:
+`.mcp.json` registers the build as project server `swo-logs-dev`, configured from `.env`. Once the repo is built, a Claude Code session started in this folder loads it automatically (it asks for approval the first time). After changing `src`, run `npm run build` again and reconnect via `/mcp`.
 
-```json
-{
-  "mcpServers": {
-    "swo-logs": {
-      "command": "npx",
-      "args": ["-y", "@solarwinds/swo-logs-mcp"],
-      "env": {
-        "SWO_API_TOKEN": "<token>",
-        "SWO_REGION": "na-01"
-      }
-    }
-  }
-}
-```
-
-Pin a version (`@solarwinds/swo-logs-mcp@0.3.1`) to control upgrades.
+The build can also be hooked up to any other MCP client that runs a local command over stdio: point it at `node <repo>/dist/index.js` and pass the [configuration](#configuration) as environment variables, following that client's docs.
 
 ## Configuration
 
@@ -53,7 +38,7 @@ Environment variables only.
 
 | Env                      | Required | Description                                                                                                                                                         |
 | ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SWO_API_TOKEN`          | yes      | SWO API token. Must not be empty or contain whitespace or control characters.                                                                                       |
+| `SWO_API_TOKEN`          | yes      | SWO API token. At least 16 characters; no whitespace, control characters, `[` or `]`.                                                                               |
 | `SWO_REGION`             | no       | `na-01` (default), `na-02`, `eu-01`, `ap-01`. Case-insensitive. Maps to `https://api.<region>.cloud.solarwinds.com`.                                                |
 | `SWO_API_URL`            | no       | API base URL. Wins over `SWO_REGION`. `https` only (`http` allowed for `localhost`, `127.0.0.1`, `[::1]`). No credentials, query or hash. Path empty, `/` or `/v1`. |
 | `SWO_LOGS_MCP_LOG_LEVEL` | no       | `error`, `warn`, `info` (default), `debug`. Diagnostics go to stderr.                                                                                               |
@@ -110,19 +95,7 @@ Results:
 
 ## Development
 
-### Build from source
-
-```sh
-git clone https://github.com/solarwinds/swo-logs-mcp.git
-cd swo-logs-mcp
-npm ci
-cp .env.example .env   # then fill in SWO_API_TOKEN, and SWO_API_URL or SWO_REGION
-npm run build
-```
-
-`.mcp.json` registers the build as project server `swo-logs-dev`, configured from `.env`. Once the repo is built, a Claude Code session started in this folder loads it automatically (it asks for approval the first time). After changing `src`, run `npm run build` again and reconnect via `/mcp`.
-
-Other MCP clients: point them at `node <repo>/dist/index.js` instead of `npx`.
+Follow [Setup](#setup) first.
 
 ### Layout
 
@@ -138,6 +111,23 @@ npm run check   # typecheck, lint, format:check, unit + MCP tests, build + stdio
 ```
 
 Tests use mocks and a local mock HTTP server only. They never call a real SWO API and do not need `.env`.
+
+### Model checking
+
+[TLA-ts](https://github.com/aidenybai/tla-ts) (`tla` 0.0.24) transpiles TypeScript to TLA+ and model checks it. Each `models/*.tla.ts` imports the real function, tries every input from a finite set, and checks the exported invariants.
+
+```sh
+npm run verify   # tla "models/*.tla.ts", about 30 s
+```
+
+| Model                | Inputs                                                                                                                                  | Invariants                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `redact.tla.ts`      | 5 tokens, incl. ones `loadConfig` must reject; every text of up to 3 pieces (token, escaped token, halves, `[`, `]`, `[redacted]`, `x`) | For tokens `loadConfig` accepts: output has neither token nor its JSON-escaped form; redaction is idempotent |
+| `truncate.tla.ts`    | Every text of up to 3 pieces (`a`, emoji, lone high/low surrogate), cap 1 to 6                                                          | Length ≤ cap; prefix of input; unchanged if it fits, else ≥ cap - 1; well-formed input stays well-formed     |
+| `selectCount.tla.ts` | fetched 0 to 4, budget 2/4/6, any rendered and per-event sizes from 1/3/5                                                               | 0 for 0 fetched; else 1 to fetched, and fits the budget unless 1                                             |
+| `retryAfter.tla.ts`  | `null`, blank, integer, fractional, huge and ISO-date `Retry-After` values                                                              | Delay in 0 to 5000 ms                                                                                        |
+
+A pass covers only those inputs. TLA-ts can't evaluate `Date.parse` on non-ISO strings, so HTTP dates and junk such as `-1` or `soon` are covered by unit tests only. JSON validity, skip token round trip, the 100 KB budget and the skip token group rule are covered by `test/unit/invariants.test.ts`.
 
 ### Local configuration
 
@@ -177,11 +167,9 @@ npx -y @modelcontextprotocol/inspector@2.13.0 --cli node --env-file-if-exists=.e
 1. Bump `version` in `package.json` in a PR and merge it to `main`.
 2. Run the **Release** workflow from `main` (Actions → Release → Run workflow, or `gh workflow run release.yml`).
 
-The workflow runs `npm run check`, packs the npm tarball, scans that tarball with ReversingLabs Spectra Assure, and only on a passing scan creates the `v<version>` tag and a GitHub release with the tarball and its sha256 attached, then publishes that same tarball to npm with provenance (npm trusted publishing, no token). If pack, check or scan fails, no tag or release is created: fix it on `main` and run the workflow again with the same version. It refuses to run for a version whose tag already exists, and npm never accepts the same version twice, so a failed publish after the release needs a new version or a manual `npm publish` of the release tarball.
+The workflow runs `npm run check`, packs the npm tarball, scans that tarball with ReversingLabs Spectra Assure, and only on a passing scan creates the `v<version>` tag and a GitHub release with the tarball and its sha256 attached. If any step fails, no tag or release is created: fix it on `main` and run the workflow again with the same version. It refuses to run for a version whose tag already exists.
 
 The **ReversingLabs scan** workflow can also be run on its own; it scans a tarball of the current commit as `<version>-<short sha>` without releasing anything.
-
-The npm publish runs in GitHub environment `npm`, limited to `main` and the only one npm trusted publishing accepts, so a workflow changed on another branch cannot publish.
 
 ## License
 
