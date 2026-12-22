@@ -83,6 +83,14 @@ describe('analyze_log_velocity', () => {
     expect(params(requests[0])).toEqual({ filter: 'error', ...WINDOW });
   });
 
+  test('a token that matches JSON syntax leaves the output intact', async () => {
+    const count = async (token?: string) => {
+      const { velocity } = await connect([jsonResponse(velocityBody(VELOCITY_VALUES))], token);
+      return velocity({ query: 'error' });
+    };
+    expect(await count('"total":94,"buckets"')).toEqual(await count());
+  });
+
   test.each<[string, Args, Record<string, string>]>([
     [
       'group and zoned times',

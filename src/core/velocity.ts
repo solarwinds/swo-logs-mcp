@@ -1,7 +1,7 @@
 import type { Velocity, VelocityBucket } from '../api/logsClient.js';
 import { noMatchNotice } from '../guidance/instructions.js';
 import { FILTER_ALIAS_FIXES, FILTER_EXAMPLES, parseFilter, type LogFilter } from './args.js';
-import { invalidArgument, redact } from './errors.js';
+import { invalidArgument, toRedactedJson } from './errors.js';
 import { PAGING_ALIASES, readArgs, type ArgNames } from './toolArgs.js';
 
 export const MAX_SERIES_POINTS = 120;
@@ -147,5 +147,5 @@ export function formatVelocityResult(input: VelocityResultInput, token: string):
     ...(factor > 1 && { series_bucket_seconds: bucketSeconds * factor }),
     notice: buildNotice(input, sum),
   };
-  return redact(JSON.stringify(output), token);
+  return toRedactedJson(output, token);
 }
