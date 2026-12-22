@@ -4,6 +4,7 @@ import type { Config } from '../config.js';
 import { quoteValue, redact, ToolError, truncate } from '../core/errors.js';
 import { createLogger, type LogFields, type Logger } from '../logger.js';
 import { VERSION } from '../version.js';
+import { DEFAULT_RETRY_DELAY_MS, parseRetryAfter } from './retryAfter.js';
 import {
   entitiesResponseSchema,
   entityTypesResponseSchema,
@@ -67,8 +68,6 @@ type Endpoint<T> = {
 type Attempt<T> = { result: T } | { error: ToolError; retryAfterMs?: number };
 
 const TIMEOUT_MS = 30_000;
-const DEFAULT_RETRY_DELAY_MS = 1000;
-const MAX_RETRY_DELAY_MS = 5000;
 const RETRYABLE_STATUSES = [429, 502, 503, 504];
 const MAX_API_TEXT_LENGTH = 500;
 
@@ -96,15 +95,6 @@ function buildEntitiesUrl(baseUrl: string, request: EntitiesRequest): string {
   url.searchParams.set('pageSize', String(request.pageSize));
   if (request.skipToken !== undefined) url.searchParams.set('skipToken', request.skipToken);
   return url.href;
-}
-
-function parseRetryAfter(header: string | null, now: Date): number {
-  const value = header?.trim() ?? '';
-  let ms = Number.NaN;
-  if (/^\d+(\.\d+)?$/.test(value)) ms = Number(value) * 1000;
-  else if (value !== '') ms = Date.parse(value) - now.getTime();
-  if (Number.isNaN(ms)) return DEFAULT_RETRY_DELAY_MS;
-  return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, ms));
 }
 
 function cleanApiText(value: unknown, token: string): string | undefined {

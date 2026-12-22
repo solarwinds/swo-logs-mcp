@@ -156,6 +156,20 @@ describe('cancel and timeout', () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
+  test('abort during the retry wait → cancelled, no second attempt', async () => {
+    const { client, fetchMock, sleep } = setup();
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({}, 429)));
+    const controller = new AbortController();
+    sleep.mockImplementation((_ms, signal) => {
+      controller.abort();
+      return signal?.aborted ? Promise.reject(new Error('aborted')) : Promise.resolve();
+    });
+    const error = await failure(client.search(request, controller.signal));
+    expect(error.code).toBe('cancelled');
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   test('attempt timeout → timeout, no retry', async () => {
     const { client, fetchMock, sleep } = setup({ timeoutMs: 20 });
     fetchMock.mockImplementation(hangingFetch);

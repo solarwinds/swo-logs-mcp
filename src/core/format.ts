@@ -1,6 +1,6 @@
 import { skipTokenAfterEvent, type ApiEvent, type ParsedNextPage } from '../api/schema.js';
 import type { Logger } from '../logger.js';
-import { redact, truncate } from './errors.js';
+import { redact, toRedactedJson, truncate } from './errors.js';
 import { encodeSkipToken, type Order, type SearchParams } from './skipToken.js';
 
 const RESPONSE_BUDGET_BYTES = 100_000;
@@ -55,10 +55,10 @@ function toOutputEvent(event: ApiEvent, token: string): OutputEvent {
   const message = redact(event.message, token);
   return {
     id: event.id,
-    time: event.time,
+    time: label(event.time),
     host: label(event.hostname),
     ...(event.program !== '' && { program: label(event.program) }),
-    ...(event.severity !== '' && { severity: event.severity }),
+    ...(event.severity !== '' && { severity: label(event.severity) }),
     message: truncate(message, MAX_MESSAGE_CHARS),
     ...(message.length > MAX_MESSAGE_CHARS && {
       message_truncated: true as const,
@@ -94,6 +94,27 @@ function buildNotice(
   return notice === null ? CHANGED_PARAMETERS_NOTICE : `${CHANGED_PARAMETERS_NOTICE} ${notice}`;
 }
 
+export function selectCount(
+  fetched: number,
+  budget: number,
+  size: (count: number) => number,
+  eventSize: (index: number) => number
+): number {
+  if (fetched <= 1 || size(fetched) <= budget) return fetched;
+  let count = 1;
+  let used = size(count);
+  while (count < fetched - 1) {
+    const next = eventSize(count);
+    if (used + next > budget) break;
+    used += next;
+    count += 1;
+  }
+  while (count > 1 && size(count) > budget) {
+    count -= 1;
+  }
+  return count;
+}
+
 export function formatSearchResult(
   input: SearchResultInput,
   token: string,
@@ -125,27 +146,24 @@ export function formatSearchResult(
       skip_token: skipToken,
     };
     const result: SearchOutput = { ...output, notice: buildNotice(output, changed, continued) };
-    return redact(JSON.stringify(result), token);
+    return toRedactedJson(result, token);
   };
 
-  let count = fetched;
-  let text = render(count);
-  if (fetched > 1 && bytes(text) > RESPONSE_BUDGET_BYTES) {
-    count = 1;
-    text = render(count);
-    let used = bytes(text);
-    while (count < fetched - 1) {
-      const next = bytes(redact(JSON.stringify(events[count]), token)) + 1;
-      if (used + next > RESPONSE_BUDGET_BYTES) break;
-      used += next;
-      count += 1;
-    }
-    if (count > 1) text = render(count);
-    while (count > 1 && bytes(text) > RESPONSE_BUDGET_BYTES) {
-      count -= 1;
-      text = render(count);
-    }
-  }
+  const rendered = new Map<number, string>();
+  const renderOnce = (count: number): string => {
+    const cached = rendered.get(count);
+    if (cached !== undefined) return cached;
+    const text = render(count);
+    rendered.set(count, text);
+    return text;
+  };
+  const count = selectCount(
+    fetched,
+    RESPONSE_BUDGET_BYTES,
+    n => bytes(renderOnce(n)),
+    i => bytes(toRedactedJson(events[i], token)) + 1
+  );
+  const text = renderOnce(count);
   if (bytes(text) > RESPONSE_BUDGET_BYTES) {
     logger.warn('result exceeds the response budget with a single event', { bytes: bytes(text) });
   }

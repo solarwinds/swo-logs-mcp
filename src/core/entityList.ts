@@ -7,7 +7,14 @@ import {
   type ApiEntity,
 } from '../api/schema.js';
 import type { Logger } from '../logger.js';
-import { invalidArgument, invalidSkipToken, quoteValue, redact, truncate } from './errors.js';
+import {
+  invalidArgument,
+  invalidSkipToken,
+  quoteValue,
+  redact,
+  toRedactedJson,
+  truncate,
+} from './errors.js';
 import { QUERY_FORBIDDEN_CHARS } from './skipToken.js';
 import {
   PAGING_ALIASES,
@@ -277,14 +284,14 @@ export function formatEntityList(
           after: upstreamSkipToken,
         });
   const hasMore = skipToken !== null;
-  const text = redact(
-    JSON.stringify({
+  const text = toRedactedJson(
+    {
       [spec.itemsKey]: items,
       returned: items.length,
       has_more: hasMore,
       skip_token: skipToken,
       notice: buildNotice(input, items.length, hasMore),
-    }),
+    },
     token
   );
   const bytes = Buffer.byteLength(text, 'utf8');
