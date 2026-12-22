@@ -2,6 +2,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect } from 'vitest';
 import type { EntityListItem } from '../../src/core/entityList.js';
 import type { SearchOutput } from '../../src/core/format.js';
+import type { VelocityOutput } from '../../src/core/velocity.js';
 import { createServer } from '../../src/server.js';
 import { FAKE_TOKEN, FIXED_NOW, testConfig } from './fixtures.js';
 
@@ -59,6 +60,21 @@ export async function connect(upstream: Response[] | typeof fetch = [], token = 
     expect(result.content).toHaveLength(1);
     return text;
   };
+  const velocity = async (args?: Record<string, unknown>) => {
+    const { result, text } = await call('analyze_log_velocity', args);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    expect(text).toBe(JSON.stringify(JSON.parse(text)));
+    return JSON.parse(text) as VelocityOutput;
+  };
+  const velocityError = async (args?: Record<string, unknown>) => {
+    const { result, text } = await call('analyze_log_velocity', args);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return text;
+  };
   const listSources = async (args?: Record<string, unknown>) => {
     const { result, text } = await call('list_log_sources', args);
     expect(result.isError).toBeFalsy();
@@ -73,7 +89,17 @@ export async function connect(upstream: Response[] | typeof fetch = [], token = 
     expect(result.content).toHaveLength(1);
     return text;
   };
-  return { client, requests, call, search, searchError, listSources, listSourcesError };
+  return {
+    client,
+    requests,
+    call,
+    search,
+    searchError,
+    velocity,
+    velocityError,
+    listSources,
+    listSourcesError,
+  };
 }
 
 export async function closeClients(): Promise<void> {

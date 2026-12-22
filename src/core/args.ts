@@ -58,22 +58,27 @@ const FIXES = {
   skip_token: `to get the next events, pass the skip_token value from the previous result as skip_token. ${SKIP_TOKEN_EXAMPLE}`,
 };
 
-const STRING_FIELDS = ['query', 'start_time', 'end_time', 'group', 'entity_id', 'order'] as const;
-type StringField = (typeof STRING_FIELDS)[number];
+const FILTER_FIELDS = ['query', 'start_time', 'end_time', 'group', 'entity_id'] as const;
+type FilterField = (typeof FILTER_FIELDS)[number];
 
-const KNOWN_EXAMPLES = new Map([
+export type LogFilter = Omit<SearchParams, 'order' | 'limit'>;
+
+export const FILTER_EXAMPLES: [FilterField, string][] = [
   ['query', QUERY_EXAMPLE],
   ['start_time', 'Example: {"start_time":"-2h"}'],
   ['end_time', 'Example: {"end_time":"now"}'],
   ['group', 'Example: {"group":"production"}'],
   ['entity_id', 'Example: {"entity_id":"e-1234567890123456789"}'],
+];
+
+const KNOWN_EXAMPLES = new Map([
+  ...FILTER_EXAMPLES,
   ['order', 'Example: {"order":"oldest_first"}'],
   ['limit', 'Example: {"limit":50}'],
   ['skip_token', SKIP_TOKEN_EXAMPLE],
 ]);
 
-const ALIAS_FIXES: [string[], string][] = [
-  [PAGING_ALIASES, FIXES.skip_token],
+export const FILTER_ALIAS_FIXES: [string[], string][] = [
   [
     ['filter', 'q', 'search', 'text', 'message'],
     'put the search text in query. Example: {"query":"\\"connection refused\\"","start_time":"-1h"}',
@@ -92,20 +97,25 @@ const ALIAS_FIXES: [string[], string][] = [
     'use start_time with a relative value. Example: {"start_time":"-2h"}',
   ],
   [
-    ['direction', 'sort', 'sortorder', 'orderby'],
-    'use order with newest_first or oldest_first. Example: {"order":"newest_first"}',
-  ],
-  [
-    ['pagesize', 'size', 'count', 'maxresults', 'searchlimit', 'max'],
-    'use limit (1-200). Example: {"limit":50}',
-  ],
-  [
     ['entityid', 'entityids', 'entity'],
     'use entity_id with one exact entity ID. Example: {"entity_id":"e-1234567890123456789"}',
   ],
   [
     ['groupname', 'loggroup', 'groupid'],
     'use group with a Log Group name. Example: {"group":"production"}',
+  ],
+];
+
+const ALIAS_FIXES: [string[], string][] = [
+  [PAGING_ALIASES, FIXES.skip_token],
+  ...FILTER_ALIAS_FIXES,
+  [
+    ['direction', 'sort', 'sortorder', 'orderby'],
+    'use order with newest_first or oldest_first. Example: {"order":"newest_first"}',
+  ],
+  [
+    ['pagesize', 'size', 'count', 'maxresults', 'searchlimit', 'max'],
+    'use limit (1-200). Example: {"limit":50}',
   ],
 ];
 
@@ -119,17 +129,19 @@ const ARG_NAMES: ArgNames = {
 
 const parseSearchLimit = (value: unknown) => parseLimit(value, MAX_LIMIT, FIXES.limit);
 
-function parseSearch(args: Record<string, unknown>, now: Date): SearchParams {
-  const strings: Partial<Record<StringField, string>> = {};
-  for (const field of STRING_FIELDS) {
-    const value = args[field];
-    if (value === undefined) continue;
-    if (typeof value !== 'string') {
-      throw invalidArgument(`${field} must be a string, got ${typeName(value)}.`, FIXES[field]);
-    }
-    strings[field] = value;
-  }
-  const { query = '', group, entity_id, order = 'newest_first' } = strings;
+function readString(
+  args: Record<string, unknown>,
+  field: FilterField | 'order'
+): string | undefined {
+  const value = args[field];
+  if (value === undefined || typeof value === 'string') return value;
+  throw invalidArgument(`${field} must be a string, got ${typeName(value)}.`, FIXES[field]);
+}
+
+export function parseFilter(args: Record<string, unknown>, now: Date): LogFilter {
+  const strings: Partial<Record<FilterField, string>> = {};
+  for (const field of FILTER_FIELDS) strings[field] = readString(args, field);
+  const { query = '', group, entity_id } = strings;
   if (query.length > MAX_QUERY_LENGTH) {
     throw invalidArgument(
       `query is too long (${query.length} characters, maximum ${MAX_QUERY_LENGTH}).`,
@@ -159,15 +171,23 @@ function parseSearch(args: Record<string, unknown>, now: Date): SearchParams {
   if (group !== undefined && entity_id !== undefined) {
     throw invalidArgument('group and entity_id cannot be used together.', FIXES.scope);
   }
-  if (!ORDERS.includes(order as Order)) {
-    throw invalidArgument(`order ${quoteValue(order)} is not valid.`, FIXES.order);
-  }
   return {
     query,
     start_time: startTime,
     end_time: endTime,
     group: group ?? null,
     entity_id: entity_id ?? null,
+  };
+}
+
+function parseSearch(args: Record<string, unknown>, now: Date): SearchParams {
+  const order = readString(args, 'order') ?? 'newest_first';
+  const filter = parseFilter(args, now);
+  if (!ORDERS.includes(order as Order)) {
+    throw invalidArgument(`order ${quoteValue(order)} is not valid.`, FIXES.order);
+  }
+  return {
+    ...filter,
     order: order as Order,
     limit: args.limit === undefined ? DEFAULT_LIMIT : parseSearchLimit(args.limit),
   };

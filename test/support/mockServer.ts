@@ -8,6 +8,8 @@ import {
   OLDER_EVENTS,
   pageBody,
   TRACE_ID,
+  velocityBody,
+  VELOCITY_VALUES,
 } from './fixtures.js';
 
 export type RecordedRequest = { method: string; url: URL; headers: IncomingHttpHeaders };
@@ -17,6 +19,9 @@ type Route = { status: number; body: unknown };
 
 function route(url: URL): Route {
   if (url.pathname === '/v1/entities') return { status: 200, body: entitiesBody(LOG_SOURCES) };
+  if (url.pathname === '/v1/logs/velocity') {
+    return { status: 200, body: velocityBody(VELOCITY_VALUES) };
+  }
   if (url.pathname !== '/v1/logs') return { status: 404, body: { message: 'Not found' } };
   if (url.searchParams.has('skipToken')) return { status: 200, body: pageBody(OLDER_EVENTS) };
   return { status: 200, body: pageBody(EVENTS, NEXT_PAGE_WITH_ENTITY) };

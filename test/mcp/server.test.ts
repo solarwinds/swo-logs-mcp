@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import type { SearchOutput } from '../../src/core/format.js';
 import {
+  ANALYZE_LOG_VELOCITY_DESCRIPTION,
+  ANALYZE_LOG_VELOCITY_USAGE,
   GET_SEARCH_SYNTAX_DESCRIPTION,
   INSTRUCTIONS,
   LIST_LOG_SOURCES_DESCRIPTION,
   SEARCH_LOGS_DESCRIPTION,
+  SEARCH_LOGS_USAGE,
 } from '../../src/guidance/instructions.js';
 import { SEARCH_SYNTAX_MD } from '../../src/guidance/searchSyntax.js';
 import {
@@ -55,6 +58,7 @@ describe('tools/list', () => {
     const { tools } = await client.listTools();
     expect(tools.map(tool => tool.name)).toEqual([
       'search_logs',
+      'analyze_log_velocity',
       'list_log_sources',
       'get_search_syntax',
     ]);
@@ -75,6 +79,7 @@ describe('tools/list', () => {
     const { tools } = await client.listTools();
     expect(tools.map(tool => tool.description)).toEqual([
       SEARCH_LOGS_DESCRIPTION,
+      ANALYZE_LOG_VELOCITY_DESCRIPTION,
       LIST_LOG_SOURCES_DESCRIPTION,
       GET_SEARCH_SYNTAX_DESCRIPTION,
     ]);
@@ -101,6 +106,55 @@ describe('instructions', () => {
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('ordered by id, not by activity');
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('No arguments: lists the first sources.');
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('* matches any characters, ? one character');
+  });
+});
+
+describe('count-first guidance', () => {
+  const ROUTING =
+    'how many / trend / spike / when did it start -> analyze_log_velocity; specific lines -> search_logs';
+
+  test('instructions start with analyze_log_velocity, then search_logs on a narrowed window', () => {
+    const workflow = INSTRUCTIONS.split('\n').find(line => line.startsWith('Workflow')) ?? '';
+    expect(workflow.indexOf('analyze_log_velocity')).toBeGreaterThan(-1);
+    expect(workflow.indexOf('analyze_log_velocity')).toBeLessThan(workflow.indexOf('search_logs'));
+    expect(workflow).toContain('first_non_zero or peak');
+    expect(INSTRUCTIONS).toContain('not_available');
+  });
+
+  test('both tool descriptions carry the routing line', () => {
+    expect(SEARCH_LOGS_DESCRIPTION).toContain(ROUTING);
+    expect(ANALYZE_LOG_VELOCITY_DESCRIPTION).toContain(ROUTING);
+    expect(SEARCH_LOGS_DESCRIPTION).not.toContain('Not for counting');
+  });
+
+  test('the syntax guide has a count-first section', () => {
+    expect(SEARCH_SYNTAX_MD).toContain('## Count first (analyze_log_velocity)');
+    expect(SEARCH_SYNTAX_MD).toContain('first_non_zero');
+  });
+
+  test('texts reference only registered tools', async () => {
+    const { client } = await connect();
+    const names = new Set((await client.listTools()).tools.map(tool => tool.name));
+    const texts = [
+      INSTRUCTIONS,
+      SEARCH_LOGS_DESCRIPTION,
+      SEARCH_LOGS_USAGE,
+      ANALYZE_LOG_VELOCITY_DESCRIPTION,
+      ANALYZE_LOG_VELOCITY_USAGE,
+      LIST_LOG_SOURCES_DESCRIPTION,
+      GET_SEARCH_SYNTAX_DESCRIPTION,
+      SEARCH_SYNTAX_MD,
+    ];
+    const referenced = new Set(
+      texts.flatMap(text => text.match(/\b(?:search|analyze|list|get|count)_[a-z_]+\b/g) ?? [])
+    );
+    expect([...referenced].sort()).toEqual([
+      'analyze_log_velocity',
+      'get_search_syntax',
+      'list_log_sources',
+      'search_logs',
+    ]);
+    for (const name of referenced) expect(names.has(name), name).toBe(true);
   });
 });
 

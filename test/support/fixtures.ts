@@ -132,3 +132,39 @@ export const MORE_LOG_SOURCES = [
 export function entitiesBody(entities: unknown[] = LOG_SOURCES, nextPage = '') {
   return { entities, pageInfo: { nextPage, prevPage: '' } };
 }
+
+export function velocityBody(
+  values: number[],
+  options: { first?: string; bucketSeconds?: number; totalCount?: number; startTime?: string } = {}
+) {
+  const { first = '2026-11-03T11:36:00Z', bucketSeconds = 1440 } = options;
+  const start = Date.parse(first);
+  return {
+    startTime: options.startTime ?? '2026-11-03T12:00:00Z',
+    endTime: '2026-11-04T12:00:00.753243554Z',
+    bucketSizeInSeconds: bucketSeconds,
+    totalCount: options.totalCount ?? values.reduce((sum, value) => sum + value, 0),
+    measurements: values.map((value, index) => ({
+      time: new Date(start + index * bucketSeconds * 1000).toISOString().replace('.000Z', 'Z'),
+      value,
+    })),
+  };
+}
+
+export const VELOCITY_VALUES = Array.from({ length: 61 }, (_, index) =>
+  index === 20 ? 7 : index === 21 ? 42 : index === 22 ? 42 : index === 40 ? 3 : 0
+);
+
+export const VELOCITY_ERROR_BODIES = {
+  badTime: { message: 'Cannot parse timestamp', target: 'query.startTime' },
+  groupNotFound: { message: 'Group does not exist', target: 'query.group' },
+  startAfterEnd: { message: 'start time must be less than end time', target: 'query.startTime' },
+  tooLong: { message: 'time range must not be longer than 45 days', target: 'query.startTime' },
+};
+
+export function routeNotFoundResponse(): Response {
+  return new Response(JSON.stringify({ error_msg: '404 Route Not Found' }), {
+    status: 404,
+    headers: { 'content-type': 'text/plain' },
+  });
+}
