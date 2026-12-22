@@ -22,7 +22,11 @@ const skipTokenSchema = z
       .refine(query => !QUERY_FORBIDDEN_CHARS.test(query)),
     start_time: z.string().max(MAX_TIME_LENGTH),
     end_time: z.string().max(MAX_TIME_LENGTH),
-    group: z.string().min(1).max(MAX_SCOPE_LENGTH).nullable(),
+    group: z
+      .string()
+      .max(MAX_SCOPE_LENGTH)
+      .refine(group => group.trim() !== '')
+      .nullable(),
     entity_id: entityIdSchema.nullable(),
     resolved_entity_id: entityIdSchema.nullable(),
     order: z.enum(ORDERS),
