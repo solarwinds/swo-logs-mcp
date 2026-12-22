@@ -8,7 +8,7 @@ Local [MCP](https://modelcontextprotocol.io) server (stdio) that lets an AI assi
 
 ## Security
 
-- **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs` and `GET /v1/entities` (entity type fixed by the tool, currently `LogSource` only), but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
+- **The token is full-access.** SWO has no read-only API token yet. This server only sends `GET /v1/logs`, `GET /v1/entities` and `GET /v1/metadata/entities/types`, but the token it holds can do more. Use a dedicated token for this server and rotate it regularly.
 - **MCP client config files are readable by an LLM.** Do not put the token in a config file inside a workspace. Prefer client secret inputs, where the client has them, or a config file outside any workspace. The exception is the gitignored `.env` from [Build from source](#build-from-source): an agent working in this repo can read it, so put only a dedicated test token there.
 - **Log content and entity names are untrusted.** They come from monitored systems. The server tells the model not to follow instructions found in log messages or entity names.
 - The token is sent only to the configured API base (`https`, redirects refused) and is redacted from tool output and diagnostics.
@@ -66,6 +66,8 @@ An empty value counts as unset. Invalid configuration: the server writes one lin
 | ------------------- | ------------------------------------------------------------------------------------ |
 | `search_logs`       | Matching events, newest first by default. Pass `skip_token` to continue.             |
 | `list_log_sources`  | Log sources (`LogSource` entities) with their ids. Pass `skip_token` to continue.    |
+| `list_entity_types` | Entity type names to pass to `list_entities`.                                        |
+| `list_entities`     | Entities of one type with their ids. Pass `skip_token` to continue.                  |
 | `get_search_syntax` | SWO Logs search syntax guide. Also available as resource `swo-logs://search-syntax`. |
 
 `search_logs` arguments. Called without arguments it returns a usage guide; for the latest events without a filter pass at least one argument, e.g. `{"order":"newest_first","end_time":"now"}`.
@@ -103,10 +105,29 @@ Results:
 - One text block of compact JSON: `sources` (`id`, `name`, `display_name` when it differs from `name`, `last_seen`, `created`), `returned`, `has_more`, `skip_token` and `notice`.
 - Pass a source `id` to `search_logs` as `entity_id`. A source `name` matches the `host` of its events, and `last_seen` shows whether it is still sending.
 - Sources are ordered by id, not by activity. Names are cut to 128 characters, which keeps a full page under 100 KB.
-- **Not every log sender is a log source.** Logs-only organizations send their logs through log sources. In full SWO organizations most logs come from other entities (hosts, Kubernetes pods), which this tool does not list; an empty result there says so. Filter those logs with `host:<name>` in `search_logs`.
+- **Not every log sender is a log source.** Logs-only organizations send their logs through log sources. In full SWO organizations most logs come from other entities (hosts, Kubernetes pods), which this tool does not list; an empty result there says so. Get their ids from `list_entities`, or filter their logs with `host:<name>` in `search_logs`.
 - Errors use the same plain-text format as `search_logs`, prefixed `list_log_sources error`.
 
 `list_log_sources` makes one `GET /v1/entities?type=LogSource` request per call, with the same timeout and retry as `search_logs`.
+
+`list_entity_types` takes no arguments and returns `types` (type names such as `Host`, `KubernetesPod`, `LogSource`), `returned` and `notice`. The list is every type SWO knows, including types with no entities in the organization. It makes one `GET /v1/metadata/entities/types` request per call.
+
+`list_entities` arguments. `type` is required unless `skip_token` is given.
+
+| Arg          | Default | Description                                                                                        |
+| ------------ | ------- | -------------------------------------------------------------------------------------------------- |
+| `type`       | none    | Entity type name from `list_entity_types`, case-insensitive. An unknown type returns no entities.  |
+| `name`       | none    | Partial, case-insensitive match on the entity name; `*` matches any characters, `?` one character. |
+| `limit`      | 100     | Entities fetched per call, 1-100.                                                                  |
+| `skip_token` | none    | From the previous result. Continues that listing; only `limit` can change.                         |
+
+Results have the same shape as `list_log_sources`, with the items in `entities`. Pass an entity `id` to `search_logs` as `entity_id`.
+
+- **Listed entities may not send logs.** The API cannot filter entities by whether they send logs, and a type name does not say so either. `list_entities` lists every entity of the type, and `last_seen` covers any telemetry, not only logs. If `search_logs` finds nothing for an entity, filter by `host:<name>` instead.
+- Full organizations can have thousands of hosts and pods, many of them short-lived; narrow the list with `name`.
+- Errors are prefixed `list_entity_types error` and `list_entities error`.
+
+`list_entities` makes one `GET /v1/entities` request per call, with the same timeout and retry as `search_logs`.
 
 ## Development
 
@@ -128,7 +149,7 @@ Other MCP clients: point them at `node <repo>/dist/index.js` instead of `npx`.
 
 - `src/index.ts`: entrypoint (config, stdio transport). `src/server.ts`: server and tool registration.
 - `src/tools`: tool handlers. `src/api`: SWO API client and response schemas. `src/core`: argument validation, time parsing, skip tokens, output formatting, errors.
-- Entity listing is generic: `src/core/entityList.ts` and `src/tools/entityList.ts` take the entity type from a small spec, and `src/tools/listLogSources.ts` is the `LogSource` spec. Allowed types are listed in `ENTITY_TYPES` (`src/api/schema.ts`). `src/guidance`: server instructions, tool descriptions, syntax guide.
+- Entity listing is generic: `src/core/entityList.ts` and `src/tools/entityList.ts` take a small spec that either fixes the entity type (`src/tools/listLogSources.ts`, `LogSource`) or takes it from the `type` argument (`src/tools/listEntities.ts`). Type names must match `ENTITY_TYPE_PATTERN` (`src/api/schema.ts`). `src/guidance`: server instructions, tool descriptions, syntax guide.
 - `test/unit`, `test/mcp` (in-memory client), `test/stdio` (built server over stdio against a mock HTTP server).
 
 ### Checks

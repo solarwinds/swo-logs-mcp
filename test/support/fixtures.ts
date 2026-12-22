@@ -132,3 +132,43 @@ export const MORE_LOG_SOURCES = [
 export function entitiesBody(entities: unknown[] = LOG_SOURCES, nextPage = '') {
   return { entities, pageInfo: { nextPage, prevPage: '' } };
 }
+
+export const HOSTS_NEXT_PAGE = `/v1/entities?type=Host&pageSize=2&skipToken=${ENTITY_SKIP_TOKEN}`;
+
+export const HOSTS = [
+  {
+    id: 'e-10000000000000000001',
+    type: 'Host',
+    name: 'web-01',
+    displayName: 'web-01',
+    createdTime: '2026-11-03T07:00:00Z',
+    lastSeenTime: '2026-11-04T11:59:00Z',
+    healthscore: { score: 100, category: 'good' },
+    attributes: { hostname: 'web-01', hasEc2: true },
+  },
+  {
+    id: 'e-10000000000000000002',
+    type: 'Host',
+    name: 'db-01',
+    displayName: 'Primary database',
+    createdTime: '2026-10-12T09:00:00Z',
+    lastSeenTime: '2026-11-04T11:58:30Z',
+  },
+];
+
+export const MORE_HOSTS = [
+  {
+    id: 'e-10000000000000000003',
+    type: 'Host',
+    name: 'web-02',
+    displayName: null,
+    createdTime: null,
+    lastSeenTime: null,
+  },
+];
+
+export const ENTITY_TYPE_NAMES = ['Host', 'KubernetesPod', 'LogSource'];
+
+export function entityTypesBody(types: unknown[] = ENTITY_TYPE_NAMES) {
+  return { types };
+}

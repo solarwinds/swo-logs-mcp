@@ -7,12 +7,12 @@ import { VERSION } from '../version.js';
 import { DEFAULT_RETRY_DELAY_MS, parseRetryAfter } from './retryAfter.js';
 import {
   entitiesResponseSchema,
+  entityTypesResponseSchema,
   logsResponseSchema,
   parseEntitiesNextPage,
   parseNextPage,
   type ApiEntity,
   type ApiEvent,
-  type EntityType,
   type ParsedNextPage,
 } from './schema.js';
 
@@ -30,13 +30,15 @@ export type LogsRequest = {
 export type LogsPage = { events: ApiEvent[]; nextPage: ParsedNextPage | null; traceId?: string };
 
 export type EntitiesRequest = {
-  type: EntityType;
+  type: string;
   name?: string;
   pageSize: number;
   skipToken?: string;
 };
 
 export type EntitiesPage = { entities: ApiEntity[]; skipToken: string | null };
+
+export type EntityTypesResult = { types: string[]; skipped: number };
 
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
@@ -51,6 +53,7 @@ export type LogsClientDeps = {
 export type LogsClient = {
   search(request: LogsRequest, signal?: AbortSignal): Promise<LogsPage>;
   listEntities(request: EntitiesRequest, signal?: AbortSignal): Promise<EntitiesPage>;
+  listEntityTypes(signal?: AbortSignal): Promise<EntityTypesResult>;
 };
 
 type Endpoint<T> = {
@@ -266,6 +269,22 @@ function mapEntitiesError(
   );
 }
 
+function mapEntityTypesError(
+  status: number,
+  text: string,
+  traceId: string | undefined,
+  token: string
+): ToolError {
+  if (status !== 400) return mapCommonHttpError(status, traceId, 'entities');
+  const { message, target } = parseErrorBody(text, token);
+  return rejectedRequest(
+    message,
+    target,
+    traceId,
+    `${NOT_FIXABLE} that the SWO API rejected the entity types request.`
+  );
+}
+
 function logsEndpoint(baseUrl: string, request: LogsRequest, token: string): Endpoint<LogsPage> {
   return {
     path: '/v1/logs',
@@ -320,6 +339,20 @@ function entitiesEndpoint(
       request.skipToken === undefined
         ? 'call again with a lower limit or a more specific name. Example: {"name":"web","limit":20}'
         : pagingFix(request.pageSize),
+  };
+}
+
+function entityTypesEndpoint(baseUrl: string, token: string): Endpoint<EntityTypesResult> {
+  return {
+    path: '/v1/metadata/entities/types',
+    url: new URL(`${baseUrl}/v1/metadata/entities/types`).href,
+    read: body => entityTypesResponseSchema.parse(body),
+    logFields: result => ({
+      types: result.types.length,
+      ...(result.skipped > 0 && { skipped: result.skipped }),
+    }),
+    mapError: (status, text, traceId) => mapEntityTypesError(status, text, traceId, token),
+    timeoutFix: 'call list_entity_types again later.',
   };
 }
 
@@ -446,6 +479,9 @@ export function createLogsClient(config: Config, deps: LogsClientDeps = {}): Log
         name: JSON.stringify(entitiesRequest.name ?? ''),
       });
       return request(entitiesEndpoint(config.baseUrl, entitiesRequest, config.token), signal);
+    },
+    listEntityTypes(signal) {
+      return request(entityTypesEndpoint(config.baseUrl, config.token), signal);
     },
   };
 }

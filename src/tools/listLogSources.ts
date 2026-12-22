@@ -13,7 +13,10 @@ const LIST_LOG_SOURCES: EntityListToolSpec = {
   description: LIST_LOG_SOURCES_DESCRIPTION,
   type: 'LogSource',
   itemsKey: 'sources',
-  notices: { empty: logSourcesEmptyNotice, complete: LOG_SOURCES_COMPLETE_NOTICE },
+  notices: {
+    empty: ({ name }) => logSourcesEmptyNotice(name),
+    complete: LOG_SOURCES_COMPLETE_NOTICE,
+  },
 };
 
 export function registerListLogSources(server: McpServer, deps: ToolDeps): void {

@@ -1,4 +1,5 @@
 import { fromJsonSchema, type JsonSchemaType, type McpServer } from '@modelcontextprotocol/server';
+import { MAX_ENTITY_TYPE_LENGTH } from '../api/schema.js';
 import {
   formatEntityList,
   MAX_ENTITY_LIMIT,
@@ -11,10 +12,20 @@ import { passThrough, toolErrorResult, type ToolDeps } from './shared.js';
 
 export type EntityListToolSpec = EntityListSpec & { title: string; description: string };
 
-const ENTITY_LIST_INPUT_SCHEMA: JsonSchemaType = {
+const TYPE_PROPERTY = {
+  type: {
+    type: 'string',
+    maxLength: MAX_ENTITY_TYPE_LENGTH,
+    description:
+      'Entity type name from list_entity_types, e.g. Host or KubernetesPod. Required unless skip_token is given.',
+  },
+} as const;
+
+const inputSchema = (spec: EntityListSpec): JsonSchemaType => ({
   type: 'object',
   additionalProperties: false,
   properties: {
+    ...(spec.type === null && TYPE_PROPERTY),
     name: {
       type: 'string',
       maxLength: MAX_ENTITY_NAME_LENGTH,
@@ -34,7 +45,7 @@ const ENTITY_LIST_INPUT_SCHEMA: JsonSchemaType = {
       description: 'skip_token from the previous result.',
     },
   },
-};
+});
 
 async function listEntities(
   deps: ToolDeps,
@@ -47,7 +58,7 @@ async function listEntities(
     const { params } = parsed;
     const page = await deps.client.listEntities(
       {
-        type: spec.type,
+        type: params.type,
         pageSize: params.limit,
         ...(params.name !== null && { name: params.name }),
         ...(parsed.kind === 'continue' && { skipToken: parsed.after }),
@@ -82,7 +93,7 @@ export function registerEntityListTool(
     {
       title: spec.title,
       description: spec.description,
-      inputSchema: fromJsonSchema<Record<string, unknown>>(ENTITY_LIST_INPUT_SCHEMA, passThrough),
+      inputSchema: fromJsonSchema<Record<string, unknown>>(inputSchema(spec), passThrough),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     (args, ctx) => listEntities(deps, spec, args, ctx.mcpReq.signal)
