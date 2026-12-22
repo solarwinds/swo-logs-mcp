@@ -27,6 +27,14 @@ describe('list_entity_types', () => {
     expect(requests[0]?.href).toBe(`${BASE_URL}/v1/metadata/entities/types`);
   });
 
+  test('a token that matches JSON syntax leaves the output intact', async () => {
+    const list = async (token?: string) => {
+      const { listTypes } = await connect([jsonResponse(entityTypesBody())], token);
+      return (await listTypes()).output;
+    };
+    expect(await list('"returned":3,"notice')).toEqual(await list());
+  });
+
   test('ignores arguments', async () => {
     const { requests, listTypes } = await connect([jsonResponse(entityTypesBody())]);
     const { output } = await listTypes({ name: 'Host' });

@@ -1,5 +1,5 @@
 import { ENTITY_TYPES_EMPTY_NOTICE } from '../guidance/instructions.js';
-import { redact } from './errors.js';
+import { toRedactedJson } from './errors.js';
 
 export type EntityTypesOutput = { types: string[]; returned: number; notice: string | null };
 
@@ -23,5 +23,5 @@ export function formatEntityTypes(types: string[], skipped: number, token: strin
     returned: types.length,
     notice: buildNotice(types.length, skipped),
   };
-  return redact(JSON.stringify(output), token);
+  return toRedactedJson(output, token);
 }
