@@ -32,9 +32,5 @@ export default defineConfig(
       ],
     },
   },
-  {
-    files: ['models/**/*.tla.ts'],
-    rules: { 'no-unassigned-vars': 'off' },
-  },
   prettier
 );
