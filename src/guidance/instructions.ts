@@ -33,7 +33,7 @@ export const ANALYZE_LOG_VELOCITY_DESCRIPTION = [
   '- start_time / end_time: as in search_logs. Default: last 24h. At most 45 days.',
   '- group (Log Group name, partial match) or entity_id (exact): optional scope, not both.',
   '- One call covers the whole window: no paging, order or limit. SWO picks the bucket size from the window length (bucket_seconds).',
-  '- Bucket times are bucket starts in UTC; the first bucket can start before start_time.',
+  '- Bucket times are UTC bucket starts; the first can start before start_time, or after it (earlier events not counted).',
   'Not available in every SWO region yet; there it returns not_available, so use search_logs.',
   'No arguments: returns a usage guide.',
 ].join('\n');

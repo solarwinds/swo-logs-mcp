@@ -101,14 +101,14 @@ Each `search_logs` call makes one upstream request with a 30 s timeout. It is re
 | `start_time` / `end_time` | `-24h` / `now` | Same formats as `search_logs`. The window can be at most 45 days.     |
 | `group` or `entity_id`    | none           | Scope: Log Group name (partial match) or exact entity ID. Not both.   |
 
-There is no paging, `order` or `limit`: one call counts the whole window. SWO picks the bucket size from the window length (for example 30 s for 1 hour, 24 min for 24 hours, 9 h for 30 days).
+There is no paging, `order` or `limit`: one call counts the whole window. SWO picks the bucket size from the window length (for example 30 s for 1 hour, 12 min for 24 hours, 6 h for 30 days).
 
 Results:
 
 - One text block of compact JSON: the effective `search` parameters, `bucket_seconds`, `summary` (`total`, `buckets`, `peak`, `first_non_zero`, `last_non_zero`), `series` and `notice`.
 - `peak` is the earliest bucket with the highest count. `peak`, `first_non_zero` and `last_non_zero` are `{time, count}`, or `null` when nothing matched.
 - `series` holds `{time, count}` per bucket. Over 120 buckets, adjacent buckets are summed into at most 120 points and `series_bucket_seconds` gives the merged size. `summary` always uses the original buckets.
-- Bucket `time` is the bucket start in UTC; the first bucket can start before `start_time`.
+- Bucket `time` is the bucket start in UTC; the first bucket can start before `start_time`, or after it, in which case earlier events are not counted.
 - `total` is the count SWO reports for the window. If it differs from the sum of the buckets, `notice` says so. With no matches, `notice` suggests how to widen the search.
 - Errors use the same plain-text format as `search_logs`, prefixed `analyze_log_velocity error`.
 
