@@ -1,6 +1,6 @@
 import { skipTokenAfterEvent, type ApiEvent, type ParsedNextPage } from '../api/schema.js';
 import type { Logger } from '../logger.js';
-import { redact, truncate } from './errors.js';
+import { redact, toRedactedJson, truncate } from './errors.js';
 import { encodeSkipToken, type Order, type SearchParams } from './skipToken.js';
 
 const RESPONSE_BUDGET_BYTES = 100_000;
@@ -126,10 +126,6 @@ export function formatSearchResult(
   const resolvedEntityId =
     search.group === null ? null : (nextPage?.entityId ?? input.resolvedEntityId);
   const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
-  const serialize = (value: unknown) =>
-    JSON.stringify(value, (key, field: unknown) =>
-      typeof field === 'string' && key !== 'skip_token' ? redact(field, token) : field
-    );
 
   const render = (count: number): string => {
     const returned = events.slice(0, count);
@@ -150,7 +146,7 @@ export function formatSearchResult(
       skip_token: skipToken,
     };
     const result: SearchOutput = { ...output, notice: buildNotice(output, changed, continued) };
-    return serialize(result);
+    return toRedactedJson(result, token);
   };
 
   const rendered = new Map<number, string>();
@@ -165,7 +161,7 @@ export function formatSearchResult(
     fetched,
     RESPONSE_BUDGET_BYTES,
     n => bytes(renderOnce(n)),
-    i => bytes(serialize(events[i])) + 1
+    i => bytes(toRedactedJson(events[i], token)) + 1
   );
   const text = renderOnce(count);
   if (bytes(text) > RESPONSE_BUDGET_BYTES) {

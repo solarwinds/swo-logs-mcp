@@ -85,6 +85,12 @@ export function redact(text: string, token: string): string {
   return text.split(token).join('[redacted]').split(escaped).join('[redacted]');
 }
 
+export function toRedactedJson(value: unknown, token: string): string {
+  return JSON.stringify(value, (key, field: unknown) =>
+    typeof field === 'string' && key !== 'skip_token' ? redact(field, token) : field
+  );
+}
+
 export function toToolResult(toolName: string, error: unknown, token: string): ToolErrorResult {
   const { code, message, fix, retryable, traceId } = toToolError(error);
   const lines = [

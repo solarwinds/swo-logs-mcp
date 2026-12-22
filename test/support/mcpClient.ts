@@ -15,7 +15,7 @@ export type LogSourcesOutput = {
 
 const clients: Client[] = [];
 
-export async function connect(upstream: Response[] | typeof fetch = []) {
+export async function connect(upstream: Response[] | typeof fetch = [], token = testConfig.token) {
   const requests: URL[] = [];
   const queue = Array.isArray(upstream) ? [...upstream] : null;
   const fetchMock: typeof fetch = (input, init) => {
@@ -25,11 +25,14 @@ export async function connect(upstream: Response[] | typeof fetch = []) {
     return response ? Promise.resolve(response) : Promise.reject(new Error('no mock response'));
   };
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = createServer(testConfig, {
-    fetch: fetchMock,
-    now: () => FIXED_NOW,
-    sleep: () => Promise.resolve(),
-  });
+  const server = createServer(
+    { ...testConfig, token },
+    {
+      fetch: fetchMock,
+      now: () => FIXED_NOW,
+      sleep: () => Promise.resolve(),
+    }
+  );
   const client = new Client({ name: 'test-client', version: '0.0.0' });
   await server.connect(serverTransport);
   await client.connect(clientTransport);
