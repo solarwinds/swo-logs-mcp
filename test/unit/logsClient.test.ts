@@ -353,6 +353,7 @@ describe('velocity', () => {
       })
     );
     expect(await client.velocity(velocityRequest)).toEqual({
+      countedFrom: '2026-12-18T11:38:26Z',
       bucketSeconds: 90,
       total: 2 ** 40 + 1,
       buckets: [
@@ -379,6 +380,12 @@ describe('velocity', () => {
       { ...velocityBody([1]), totalCount: undefined },
       'totalCount:invalid_type',
     ],
+    [
+      'a missing startTime',
+      { ...velocityBody([1]), startTime: undefined },
+      'startTime:invalid_type',
+    ],
+    ['an unreadable startTime', velocityBody([1], { startTime: 'yesterday' }), 'startTime:custom'],
     [
       'a zero bucket size',
       { ...velocityBody([1]), bucketSizeInSeconds: 0 },

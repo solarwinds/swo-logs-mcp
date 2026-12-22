@@ -32,7 +32,12 @@ export type LogsRequest = VelocityRequest & {
 
 export type VelocityBucket = { time: string; count: number };
 
-export type Velocity = { bucketSeconds: number; total: number; buckets: VelocityBucket[] };
+export type Velocity = {
+  countedFrom: string;
+  bucketSeconds: number;
+  total: number;
+  buckets: VelocityBucket[];
+};
 
 export type LogsPage = { events: ApiEvent[]; nextPage: ParsedNextPage | null; traceId?: string };
 
@@ -360,6 +365,7 @@ function velocityEndpoint(
     read: body => {
       const parsed = velocityResponseSchema.parse(body);
       return {
+        countedFrom: parsed.startTime,
         bucketSeconds: parsed.bucketSizeInSeconds,
         total: parsed.totalCount,
         buckets: parsed.measurements.map(({ time, value }) => ({ time, count: value })),

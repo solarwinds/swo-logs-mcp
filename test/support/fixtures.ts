@@ -135,12 +135,12 @@ export function entitiesBody(entities: unknown[] = LOG_SOURCES, nextPage = '') {
 
 export function velocityBody(
   values: number[],
-  options: { first?: string; bucketSeconds?: number; totalCount?: number } = {}
+  options: { first?: string; bucketSeconds?: number; totalCount?: number; startTime?: string } = {}
 ) {
   const { first = '2026-11-03T11:36:00Z', bucketSeconds = 1440 } = options;
   const start = Date.parse(first);
   return {
-    startTime: '2026-11-03T12:00:00Z',
+    startTime: options.startTime ?? '2026-11-03T12:00:00Z',
     endTime: '2026-11-04T12:00:00.753243554Z',
     bucketSizeInSeconds: bucketSeconds,
     totalCount: options.totalCount ?? values.reduce((sum, value) => sum + value, 0),

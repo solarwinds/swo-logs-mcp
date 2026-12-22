@@ -1,4 +1,4 @@
-import type { VelocityBucket } from '../api/logsClient.js';
+import type { Velocity, VelocityBucket } from '../api/logsClient.js';
 import { noMatchNotice } from '../guidance/instructions.js';
 import { FILTER_ALIAS_FIXES, FILTER_EXAMPLES, parseFilter, type LogFilter } from './args.js';
 import { invalidArgument, redact } from './errors.js';
@@ -81,12 +81,7 @@ export type VelocityOutput = {
   notice: string | null;
 };
 
-export type VelocityResultInput = {
-  search: LogFilter;
-  bucketSeconds: number;
-  total: number;
-  buckets: VelocityBucket[];
-};
+export type VelocityResultInput = Velocity & { search: LogFilter };
 
 export function summarize(buckets: VelocityBucket[], total: number): VelocitySummary {
   const nonZero = buckets.filter(bucket => bucket.count > 0);
@@ -120,12 +115,23 @@ export function downsample(
   return { series, factor };
 }
 
-function buildNotice(search: LogFilter, total: number, sum: number): string | null {
-  if (total === 0 && sum === 0) return noMatchNotice(search.start_time, search.end_time);
-  if (total !== sum) {
-    return `SWO reported a total of ${total}, but the buckets add up to ${sum}. total is SWO's count for the window; the buckets show when events happened.`;
+function buildNotice(input: VelocityResultInput, sum: number): string | null {
+  const { search, countedFrom, total, buckets } = input;
+  const notices: string[] = [];
+  const startsLate = buckets.length > 0 && Date.parse(countedFrom) > Date.parse(search.start_time);
+  if (startsLate) {
+    notices.push(
+      `SWO counted from ${countedFrom}, not from the requested start_time ${search.start_time}. Earlier events are not included in total or series.`
+    );
   }
-  return null;
+  if (total === 0 && sum === 0) {
+    notices.push(noMatchNotice(startsLate ? countedFrom : search.start_time, search.end_time));
+  } else if (total !== sum) {
+    notices.push(
+      `SWO reported a total of ${total}, but the buckets add up to ${sum}. total is SWO's count for the window; the buckets show when events happened.`
+    );
+  }
+  return notices.length > 0 ? notices.join(' ') : null;
 }
 
 export function formatVelocityResult(input: VelocityResultInput, token: string): string {
@@ -139,7 +145,7 @@ export function formatVelocityResult(input: VelocityResultInput, token: string):
     summary: summarize(buckets, total),
     series,
     ...(factor > 1 && { series_bucket_seconds: bucketSeconds * factor }),
-    notice: buildNotice(search, total, sum),
+    notice: buildNotice(input, sum),
   };
   return redact(JSON.stringify(output), token);
 }

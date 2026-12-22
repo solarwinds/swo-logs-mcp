@@ -108,10 +108,14 @@ describe('downsample', () => {
 });
 
 describe('formatVelocityResult', () => {
-  const format = (counts: number[], total = counts.reduce((a, b) => a + b, 0)) =>
+  const format = (
+    counts: number[],
+    total = counts.reduce((a, b) => a + b, 0),
+    countedFrom = SEARCH.start_time
+  ) =>
     JSON.parse(
       formatVelocityResult(
-        { search: SEARCH, bucketSeconds: 30, total, buckets: buckets(counts) },
+        { search: SEARCH, countedFrom, bucketSeconds: 30, total, buckets: buckets(counts) },
         FAKE_TOKEN
       )
     ) as VelocityOutput;
@@ -143,7 +147,16 @@ describe('formatVelocityResult', () => {
   test('unsorted buckets are ordered by time', () => {
     const input = buckets([1, 2, 3]).toReversed();
     const output = JSON.parse(
-      formatVelocityResult({ search: SEARCH, bucketSeconds: 30, total: 6, buckets: input }, '')
+      formatVelocityResult(
+        {
+          search: SEARCH,
+          countedFrom: SEARCH.start_time,
+          bucketSeconds: 30,
+          total: 6,
+          buckets: input,
+        },
+        ''
+      )
     ) as VelocityOutput;
     expect(output.series.map(point => point.count)).toEqual([1, 2, 3]);
     expect(output.summary.first_non_zero).toEqual({ time: timeAt(0), count: 1 });
@@ -155,6 +168,35 @@ describe('formatVelocityResult', () => {
     expect(output.notice).toBe(
       "SWO reported a total of 5, but the buckets add up to 3. total is SWO's count for the window; the buckets show when events happened."
     );
+  });
+
+  const LATE_START =
+    'SWO counted from 2026-11-03T12:00:07Z, not from the requested start_time 2026-11-03T12:00:00Z. Earlier events are not included in total or series.';
+
+  test('a later start than requested is reported', () => {
+    const output = format([1, 2], 3, '2026-11-03T12:00:07Z');
+    expect(output.notice).toBe(LATE_START);
+    expect(output.search.start_time).toBe('2026-11-03T12:00:00Z');
+  });
+
+  test.each([
+    ['an equal start', '2026-11-03T12:00:00Z'],
+    ['an earlier start', '2026-11-03T11:59:30Z'],
+  ])('%s has no notice', (_name, countedFrom) => {
+    expect(format([1, 2], 3, countedFrom).notice).toBeNull();
+  });
+
+  test('a later start is reported before the other notices', () => {
+    expect(format([1, 2], 5, '2026-11-03T12:00:07Z').notice).toMatch(
+      `${LATE_START} SWO reported a total of 5`
+    );
+    expect(format([0, 0], 0, '2026-11-03T12:00:07Z').notice).toMatch(
+      `${LATE_START} No events matched between 2026-11-03T12:00:07Z and 2026-11-04T12:00:00Z.`
+    );
+  });
+
+  test('a later start without buckets gives only the no-match notice', () => {
+    expect(format([], 0, '2026-11-04T12:00:00Z').notice).toMatch(/^No events matched between/);
   });
 
   test('zero total gives the no-match notice', () => {

@@ -137,6 +137,24 @@ describe('analyze_log_velocity', () => {
     expect(output.notice).toBe(NO_MATCH_NOTICE);
   });
 
+  test('a window start cut by SWO is reported in notice', async () => {
+    const { velocity } = await connect([
+      jsonResponse(
+        velocityBody([4, 5], {
+          first: '2026-11-03T12:12:00Z',
+          bucketSeconds: 720,
+          startTime: '2026-11-03T12:12:00Z',
+        })
+      ),
+    ]);
+    const output = await velocity({ query: 'error' });
+    expect(output.search.start_time).toBe('2026-11-03T12:00:00Z');
+    expect(output.summary.total).toBe(9);
+    expect(output.notice).toBe(
+      'SWO counted from 2026-11-03T12:12:00Z, not from the requested start_time 2026-11-03T12:00:00Z. Earlier events are not included in total or series.'
+    );
+  });
+
   test('more than 120 buckets are summed into at most 120 points', async () => {
     const values = Array.from({ length: 241 }, (_, index) => (index === 200 ? 9 : 1));
     const { velocity } = await connect([

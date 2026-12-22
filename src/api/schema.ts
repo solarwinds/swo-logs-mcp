@@ -29,7 +29,7 @@ export type ApiEvent = z.infer<typeof apiEventSchema>;
 
 const countSchema = z.number().int().nonnegative();
 
-const bucketTimeSchema = z.string().transform((value, ctx) => {
+const apiTimeSchema = z.string().transform((value, ctx) => {
   const time = normalizeApiTime(value);
   if (time !== null) return time;
   ctx.addIssue({ code: 'custom', message: 'invalid time' });
@@ -37,9 +37,10 @@ const bucketTimeSchema = z.string().transform((value, ctx) => {
 });
 
 export const velocityResponseSchema = z.object({
+  startTime: apiTimeSchema,
   bucketSizeInSeconds: z.number().int().positive(),
   totalCount: countSchema,
-  measurements: z.array(z.object({ time: bucketTimeSchema, value: countSchema })),
+  measurements: z.array(z.object({ time: apiTimeSchema, value: countSchema })),
 });
 export type ParsedNextPage = { skipToken: string; entityId?: string };
 
