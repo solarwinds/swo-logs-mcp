@@ -190,6 +190,20 @@ describe('list_log_sources', () => {
     expect(output.sources[0]?.display_name).toBe('x'.repeat(128));
   });
 
+  test('a token that matches JSON syntax or skip_token leaves the output intact', async () => {
+    const list = async (token?: string) => {
+      const { listSources } = await connect(
+        [jsonResponse(entitiesBody(LOG_SOURCES, ENTITIES_NEXT_PAGE))],
+        token
+      );
+      return (await listSources()).output;
+    };
+    const plain = await list();
+    expect(plain.skip_token).not.toBeNull();
+    expect(await list('"has_more":true,"skip')).toEqual(plain);
+    expect(await list(plain.skip_token?.slice(8, 28))).toEqual(plain);
+  });
+
   test('a source without a name is listed with an empty name', async () => {
     const source = { ...MORE_LOG_SOURCES[0], name: null, displayName: 'Edge router' };
     const { listSources } = await connect([jsonResponse(entitiesBody([source]))]);
