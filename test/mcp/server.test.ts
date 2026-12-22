@@ -3,6 +3,8 @@ import type { SearchOutput } from '../../src/core/format.js';
 import {
   GET_SEARCH_SYNTAX_DESCRIPTION,
   INSTRUCTIONS,
+  LIST_ENTITIES_DESCRIPTION,
+  LIST_ENTITY_TYPES_DESCRIPTION,
   LIST_LOG_SOURCES_DESCRIPTION,
   SEARCH_LOGS_DESCRIPTION,
 } from '../../src/guidance/instructions.js';
@@ -56,6 +58,8 @@ describe('tools/list', () => {
     expect(tools.map(tool => tool.name)).toEqual([
       'search_logs',
       'list_log_sources',
+      'list_entity_types',
+      'list_entities',
       'get_search_syntax',
     ]);
     expect(
@@ -76,6 +80,8 @@ describe('tools/list', () => {
     expect(tools.map(tool => tool.description)).toEqual([
       SEARCH_LOGS_DESCRIPTION,
       LIST_LOG_SOURCES_DESCRIPTION,
+      LIST_ENTITY_TYPES_DESCRIPTION,
+      LIST_ENTITIES_DESCRIPTION,
       GET_SEARCH_SYNTAX_DESCRIPTION,
     ]);
     for (const tool of tools) expect(tool.description?.length).toBeLessThanOrEqual(1000);
@@ -94,9 +100,23 @@ describe('instructions', () => {
     expect(INSTRUCTIONS).toContain('pass skip_token back to search_logs');
   });
 
-  test('point from entity_id to list_log_sources without claiming it lists every sender', () => {
-    expect(INSTRUCTIONS).toContain('get its id from list_log_sources');
-    expect(INSTRUCTIONS).toContain('list_log_sources lists log sources only');
+  test('point from entity_id to the list tools without claiming they list only senders', () => {
+    expect(INSTRUCTIONS).toContain('Get log source ids from list_log_sources.');
+    expect(INSTRUCTIONS).toContain(
+      'get their ids from list_entities (type names from list_entity_types), or filter with host:<name> in the query.'
+    );
+    expect(INSTRUCTIONS).toContain(
+      'list_entities lists every entity of a type, including ones that never sent logs.'
+    );
+    expect(LIST_ENTITIES_DESCRIPTION).toContain(
+      'It lists every entity of the type, including ones that never sent logs'
+    );
+    expect(LIST_ENTITY_TYPES_DESCRIPTION).toContain(
+      'A type does not tell whether its entities send logs'
+    );
+    expect(LIST_ENTITY_TYPES_DESCRIPTION).toContain(
+      'The list includes types with no entities in this organization.'
+    );
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('Not every log sender is a log source');
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('ordered by id, not by activity');
     expect(LIST_LOG_SOURCES_DESCRIPTION).toContain('No arguments: lists the first sources.');

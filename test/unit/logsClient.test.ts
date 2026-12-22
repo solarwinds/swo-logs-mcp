@@ -8,6 +8,8 @@ import {
   ENTITY_ID,
   ENTITY_SKIP_TOKEN,
   entitiesBody,
+  ENTITY_TYPE_NAMES,
+  entityTypesBody,
   EVENTS,
   FAKE_TOKEN,
   FIXED_NOW,
@@ -302,5 +304,39 @@ describe('listEntities', () => {
     expect(error.fix).toBe(
       'call again with a lower limit or a more specific name. Example: {"name":"web","limit":20}'
     );
+  });
+});
+
+describe('listEntityTypes', () => {
+  test('sends a GET without parameters and logs the number of types', async () => {
+    const info = vi.fn();
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(jsonResponse(entityTypesBody(ENTITY_TYPE_NAMES)))
+    );
+    const noop = () => undefined;
+    const client = createLogsClient(testConfig, {
+      fetch: fetchMock,
+      logger: { error: noop, warn: noop, info, debug: noop },
+    });
+    const result = await client.listEntityTypes();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${BASE_URL}/v1/metadata/entities/types`);
+    expect(result).toEqual({ types: ENTITY_TYPE_NAMES, skipped: 0 });
+    expect(info.mock.calls).toEqual([
+      [
+        'GET /v1/metadata/entities/types',
+        { status: 200, ms: expect.any(Number) as number, attempt: 1, types: 3, trace: TRACE_ID },
+      ],
+    ]);
+  });
+
+  test('logs how many type names were left out', async () => {
+    const info = vi.fn();
+    const noop = () => undefined;
+    const client = createLogsClient(testConfig, {
+      fetch: () => Promise.resolve(jsonResponse(entityTypesBody(['Host', 'Aws.Ec2']))),
+      logger: { error: noop, warn: noop, info, debug: noop },
+    });
+    expect(await client.listEntityTypes()).toEqual({ types: ['Host'], skipped: 1 });
+    expect(info.mock.calls[0]?.[1]).toMatchObject({ types: 1, skipped: 1 });
   });
 });

@@ -1,6 +1,7 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { expect } from 'vitest';
 import type { EntityListItem } from '../../src/core/entityList.js';
+import type { EntityTypesOutput } from '../../src/core/entityTypes.js';
 import type { SearchOutput } from '../../src/core/format.js';
 import { createServer } from '../../src/server.js';
 import { FAKE_TOKEN, FIXED_NOW, testConfig } from './fixtures.js';
@@ -12,6 +13,8 @@ export type LogSourcesOutput = {
   skip_token: string | null;
   notice: string | null;
 };
+
+export type EntitiesOutput = Omit<LogSourcesOutput, 'sources'> & { entities: EntityListItem[] };
 
 const clients: Client[] = [];
 
@@ -70,7 +73,43 @@ export async function connect(upstream: Response[] | typeof fetch = []) {
     expect(result.content).toHaveLength(1);
     return text;
   };
-  return { client, requests, call, search, searchError, listSources, listSourcesError };
+  const callOk = async (name: string, args?: Record<string, unknown>) => {
+    const { result, text } = await call(name, args);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return text;
+  };
+  const callError = async (name: string, args?: Record<string, unknown>) => {
+    const { result, text } = await call(name, args);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    expect(result.content).toHaveLength(1);
+    return text;
+  };
+  const listEntities = async (args?: Record<string, unknown>) => {
+    const text = await callOk('list_entities', args);
+    return { output: JSON.parse(text) as EntitiesOutput, text };
+  };
+  const listEntitiesError = (args?: Record<string, unknown>) => callError('list_entities', args);
+  const listTypes = async (args?: Record<string, unknown>) => {
+    const text = await callOk('list_entity_types', args);
+    return { output: JSON.parse(text) as EntityTypesOutput, text };
+  };
+  const listTypesError = (args?: Record<string, unknown>) => callError('list_entity_types', args);
+  return {
+    client,
+    requests,
+    call,
+    search,
+    searchError,
+    listSources,
+    listSourcesError,
+    listEntities,
+    listEntitiesError,
+    listTypes,
+    listTypesError,
+  };
 }
 
 export async function closeClients(): Promise<void> {

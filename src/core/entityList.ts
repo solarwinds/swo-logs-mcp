@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import {
-  ENTITY_TYPES,
+  ENTITY_TYPE_PATTERN,
   isValidEntitySkipToken,
+  isValidEntityType,
   MAX_SCOPE_LENGTH,
   type ApiEntity,
-  type EntityType,
 } from '../api/schema.js';
 import type { Logger } from '../logger.js';
 import { invalidArgument, invalidSkipToken, quoteValue, redact, truncate } from './errors.js';
@@ -29,12 +29,12 @@ const UNSAFE_LABEL_CHARS = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]+/gu;
 
 export type EntityListSpec = {
   tool: string;
-  type: EntityType;
+  type: string | null;
   itemsKey: string;
-  notices: { empty: (name: string | null) => string; complete: string };
+  notices: { empty: (params: EntityListParams) => string; complete: string };
 };
 
-export type EntityListParams = { name: string | null; limit: number };
+export type EntityListParams = { type: string; name: string | null; limit: number };
 
 export type ParsedEntityListArgs =
   | { kind: 'list'; params: EntityListParams }
@@ -58,45 +58,59 @@ export type EntityListResultInput = {
 };
 
 const NAME_EXAMPLE = 'Example: {"name":"web"}';
+const TYPE_EXAMPLE = 'Example: {"type":"Host","name":"web"}';
 const LIMIT_EXAMPLE = 'Example: {"limit":50}';
 
-const KNOWN_EXAMPLES = new Map([
-  ['name', NAME_EXAMPLE],
-  ['limit', LIMIT_EXAMPLE],
-  ['skip_token', SKIP_TOKEN_EXAMPLE],
-]);
-
 const FIXES = {
-  name: `use a name or part of it, up to ${MAX_ENTITY_NAME_LENGTH} characters on one line, or omit name. ${NAME_EXAMPLE}`,
+  type: `use one entity type name from list_entity_types, such as Host or KubernetesPod. ${TYPE_EXAMPLE}`,
   limit: `use a whole number from 1 to ${MAX_ENTITY_LIMIT}. ${LIMIT_EXAMPLE}`,
   paging: `to get the next items, pass the skip_token value from the previous result as skip_token. ${SKIP_TOKEN_EXAMPLE}`,
 };
 
-function aliasFixes(tool: string): [string[], string][] {
-  return [
-    [PAGING_ALIASES, FIXES.paging],
-    [
-      ['host', 'hostname', 'displayname', 'filter', 'search', 'query', 'q', 'source', 'match'],
-      `put the name or part of it in name. ${NAME_EXAMPLE}`,
-    ],
-    [
-      ['pagesize', 'size', 'count', 'maxresults', 'max', 'searchlimit', 'top'],
-      `use limit (1-${MAX_ENTITY_LIMIT}). ${LIMIT_EXAMPLE}`,
-    ],
-    [
-      ['type', 'types', 'entitytype', 'kind'],
-      `${tool} lists one entity type only; omit type. ${NAME_EXAMPLE}`,
-    ],
-    [['id', 'ids', 'entityid', 'entityids'], `${tool} has no id filter; use name. ${NAME_EXAMPLE}`],
-  ];
+const nameExample = (spec: EntityListSpec) => (spec.type === null ? TYPE_EXAMPLE : NAME_EXAMPLE);
+
+const nameFix = (spec: EntityListSpec) =>
+  `use a name or part of it, up to ${MAX_ENTITY_NAME_LENGTH} characters on one line, or omit name. ${nameExample(spec)}`;
+
+function typeAliasFix(spec: EntityListSpec): [string[], string] {
+  return spec.type === null
+    ? [['types', 'entitytype', 'entitytypes', 'kind'], FIXES.type]
+    : [
+        ['type', 'types', 'entitytype', 'kind'],
+        `${spec.tool} lists one entity type only; omit type. ${NAME_EXAMPLE}`,
+      ];
 }
 
-const argNames = (tool: string): ArgNames => ({
-  tool,
-  examples: KNOWN_EXAMPLES,
-  aliasFixes: aliasFixes(tool),
-  unknownFix: `the supported arguments are name, limit and skip_token. ${NAME_EXAMPLE}`,
-});
+function argNames(spec: EntityListSpec): ArgNames {
+  const example = nameExample(spec);
+  const examples = new Map([
+    ...(spec.type === null ? [['type', TYPE_EXAMPLE] as const] : []),
+    ['name', example],
+    ['limit', LIMIT_EXAMPLE],
+    ['skip_token', SKIP_TOKEN_EXAMPLE],
+  ]);
+  return {
+    tool: spec.tool,
+    examples,
+    aliasFixes: [
+      [PAGING_ALIASES, FIXES.paging],
+      [
+        ['host', 'hostname', 'displayname', 'filter', 'search', 'query', 'q', 'source', 'match'],
+        `put the name or part of it in name. ${example}`,
+      ],
+      [
+        ['pagesize', 'size', 'count', 'maxresults', 'max', 'searchlimit', 'top'],
+        `use limit (1-${MAX_ENTITY_LIMIT}). ${LIMIT_EXAMPLE}`,
+      ],
+      typeAliasFix(spec),
+      [
+        ['id', 'ids', 'entityid', 'entityids'],
+        `${spec.tool} has no id filter; use name. ${example}`,
+      ],
+    ],
+    unknownFix: `the supported arguments are ${spec.type === null ? 'type, ' : ''}name, limit and skip_token. ${example}`,
+  };
+}
 
 const skipTokenFix = (tool: string) =>
   `pass skip_token exactly as returned by the previous ${tool} result, or call ${tool} without skip_token to start from the beginning.`;
@@ -109,7 +123,7 @@ const nameSchema = z
 
 const skipTokenSchema = z.object({
   v: z.literal(1),
-  type: z.enum(ENTITY_TYPES),
+  type: z.string().regex(ENTITY_TYPE_PATTERN),
   name: nameSchema.nullable(),
   limit: z.number().int().min(1).max(MAX_ENTITY_LIMIT),
   after: z.string().refine(isValidEntitySkipToken),
@@ -136,7 +150,7 @@ function decodeSkipToken(encoded: string, spec: EntityListSpec): EntitySkipToken
   } catch {
     throw invalid();
   }
-  if (token.type !== spec.type) throw invalid();
+  if (spec.type !== null && token.type !== spec.type) throw invalid();
   return token;
 }
 
@@ -145,27 +159,52 @@ function normalizeName(value: string): string | null {
   return name === '' ? null : name;
 }
 
-function parseName(value: unknown): string | null {
+function parseName(value: unknown, spec: EntityListSpec): string | null {
   if (value === undefined) return null;
   if (typeof value !== 'string') {
-    throw invalidArgument(`name must be a string, got ${typeName(value)}.`, FIXES.name);
+    throw invalidArgument(`name must be a string, got ${typeName(value)}.`, nameFix(spec));
   }
   const name = normalizeName(value);
   if (name !== null && (name.length > MAX_ENTITY_NAME_LENGTH || QUERY_FORBIDDEN_CHARS.test(name))) {
-    throw invalidArgument(`name ${quoteValue(value)} is not valid.`, FIXES.name);
+    throw invalidArgument(`name ${quoteValue(value)} is not valid.`, nameFix(spec));
   }
   return name;
+}
+
+function parseType(value: unknown, spec: EntityListSpec): string {
+  if (spec.type !== null) return spec.type;
+  if (value === undefined) throw invalidArgument('type is required.', FIXES.type);
+  if (typeof value !== 'string') {
+    throw invalidArgument(`type must be a string, got ${typeName(value)}.`, FIXES.type);
+  }
+  const type = value.trim();
+  if (!isValidEntityType(type)) {
+    throw invalidArgument(`type ${quoteValue(value)} is not valid.`, FIXES.type);
+  }
+  return type;
+}
+
+function changedName(value: unknown, original: string | null): boolean {
+  return value !== undefined && (typeof value !== 'string' || normalizeName(value) !== original);
+}
+
+function changedType(value: unknown, original: string): boolean {
+  return (
+    value !== undefined &&
+    (typeof value !== 'string' || value.trim().toLowerCase() !== original.toLowerCase())
+  );
 }
 
 const parseEntityLimit = (value: unknown) => parseLimit(value, MAX_ENTITY_LIMIT, FIXES.limit);
 
 export function parseEntityListArgs(raw: unknown, spec: EntityListSpec): ParsedEntityListArgs {
-  const args = readArgs(raw, argNames(spec.tool));
+  const args = readArgs(raw, argNames(spec));
   if (args.skip_token === undefined) {
     return {
       kind: 'list',
       params: {
-        name: parseName(args.name),
+        type: parseType(args.type, spec),
+        name: parseName(args.name, spec),
         limit: args.limit === undefined ? DEFAULT_ENTITY_LIMIT : parseEntityLimit(args.limit),
       },
     };
@@ -178,11 +217,12 @@ export function parseEntityListArgs(raw: unknown, spec: EntityListSpec): ParsedE
   }
   const token = decodeSkipToken(args.skip_token, spec);
   const changed =
-    args.name !== undefined &&
-    (typeof args.name !== 'string' || normalizeName(args.name) !== token.name);
+    changedName(args.name, token.name) ||
+    (spec.type === null && changedType(args.type, token.type));
   return {
     kind: 'continue',
     params: {
+      type: token.type,
       name: token.name,
       limit: args.limit === undefined ? token.limit : parseEntityLimit(args.limit),
     },
@@ -211,7 +251,7 @@ function buildNotice(input: EntityListResultInput, returned: number, hasMore: bo
   const { spec, params, continued, changed } = input;
   let notice: string | null = null;
   if (returned === 0 && !hasMore) {
-    notice = continued ? spec.notices.complete : spec.notices.empty(params.name);
+    notice = continued ? spec.notices.complete : spec.notices.empty(params);
   } else if (returned === 0) {
     notice = 'This page is empty, but more may exist. Pass skip_token to continue.';
   }
@@ -231,7 +271,7 @@ export function formatEntityList(
     upstreamSkipToken === null
       ? null
       : encodeSkipToken({
-          type: spec.type,
+          type: params.type,
           name: params.name,
           limit: params.limit,
           after: upstreamSkipToken,

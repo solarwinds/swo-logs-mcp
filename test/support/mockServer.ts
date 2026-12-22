@@ -2,7 +2,9 @@ import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   entitiesBody,
+  entityTypesBody,
   EVENTS,
+  HOSTS,
   LOG_SOURCES,
   NEXT_PAGE_WITH_ENTITY,
   OLDER_EVENTS,
@@ -15,8 +17,17 @@ export type MockServer = { url: string; requests: RecordedRequest[]; close(): Pr
 
 type Route = { status: number; body: unknown };
 
+function entitiesOf(url: URL): unknown[] {
+  const type = url.searchParams.get('type')?.toLowerCase();
+  if (type === 'logsource') return LOG_SOURCES;
+  if (type === 'host') return HOSTS;
+  return [];
+}
+
 function route(url: URL): Route {
-  if (url.pathname === '/v1/entities') return { status: 200, body: entitiesBody(LOG_SOURCES) };
+  if (url.pathname === '/v1/entities') return { status: 200, body: entitiesBody(entitiesOf(url)) };
+  if (url.pathname === '/v1/metadata/entities/types')
+    return { status: 200, body: entityTypesBody() };
   if (url.pathname !== '/v1/logs') return { status: 404, body: { message: 'Not found' } };
   if (url.searchParams.has('skipToken')) return { status: 200, body: pageBody(OLDER_EVENTS) };
   return { status: 200, body: pageBody(EVENTS, NEXT_PAGE_WITH_ENTITY) };

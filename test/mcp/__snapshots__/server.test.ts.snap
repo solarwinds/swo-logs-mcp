@@ -116,6 +116,65 @@ Sources are ordered by id, not by activity. Names are cut to 128 characters. No 
   },
   {
     "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "description": "List all SolarWinds Observability entity type names (e.g. Host, KubernetesPod, LogSource) to pass to list_entities as type. The list includes types with no entities in this organization. A type does not tell whether its entities send logs; logs most often come from Host, KubernetesPod and LogSource entities. Takes no arguments.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object",
+    },
+    "name": "list_entity_types",
+    "outputSchema": undefined,
+    "title": "List entity types",
+  },
+  {
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "description": "List SolarWinds Observability entities of one type: id, name, display_name when it differs, last_seen and created, plus skip_token when more exist.
+Use it to get an id to pass to search_logs as entity_id, e.g. for a host or Kubernetes pod. Get type names from list_entity_types.
+It lists every entity of the type, including ones that never sent logs, and last_seen covers any telemetry, not only logs. If search_logs finds nothing for an entity, search by host:<name> instead.
+- type: entity type name, case-insensitive (e.g. Host, KubernetesPod). An unknown type returns no entities.
+- name: partial, case-insensitive match; * matches any characters, ? one character. Omit to list all.
+- limit: entities fetched per call, 1-100 (default 100).
+- skip_token: from the previous result; returns the next entities. Only limit can change with it.
+Ordered by id, not by activity. Names are cut to 128 characters. Organizations can have thousands of hosts and pods; narrow with name.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "Items fetched per call. Default 100.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "name": {
+          "description": "Partial, case-insensitive name match; * matches any characters, ? one character. Omit to list all.",
+          "maxLength": 256,
+          "type": "string",
+        },
+        "skip_token": {
+          "description": "skip_token from the previous result.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "description": "Entity type name from list_entity_types, e.g. Host or KubernetesPod. Required unless skip_token is given.",
+          "maxLength": 64,
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "list_entities",
+    "outputSchema": undefined,
+    "title": "List entities",
+  },
+  {
+    "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
     },
